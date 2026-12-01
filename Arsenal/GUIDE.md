@@ -19,11 +19,17 @@ For the current add-on, use the generated files rather than assembling these pat
   that file so each generator root is patched once.
 - `<mod folder>/Arsenal/distribution.json`, outside `Content`, is the importer's composition
   state. Back it up with the mod project. Importing one weapon preserves the others.
-- **Stock Custom Attachments** adds each purchasable custom magazine, silencer and laser to
+- **Stock Custom Attachments** adds each purchasable custom magazine or attachment to
   enabled weapon traders at half the weapon's effective stock chance, including any weapon
   pool gate. These are independent one-item rolls, not preinstalled attachments or NPC loot.
 - Weapon and attachment localisation is written into the mod's text asset automatically by
   the generated importer; routine manual SID entry is no longer required.
+- Custom technician availability is composed separately under `GameLite/GameData/NPCPrototypes/`.
+  Vanilla replacement patches retain the original weapon SID/text and redirect it to owned
+  assets; they do not overwrite shared packages.
+- PP framework dependencies stay enabled for editor cooking. Run the generated
+  **Prepare Release** Python script after native packaging rather than hand-editing
+  descriptors. See [release preparation](doc/cfg_export.md#preparing-a-release-package).
 
 See [trader and NPC inventories](doc/cfg_export.md#trader-and-npc-inventories) for probability
 semantics, migration, compatibility limits and re-import steps. The remaining sections are a
@@ -255,6 +261,20 @@ RU_X2Scope_1 : struct.begin {bpatch} ... struct.end
 ```
 
 If you modify `TemplateScope` only, `RU_ColimScope_1` (which inherits from it) will remain unchanged in the game because it was fully built before your patch to `TemplateScope` was applied.
+
+For a targeted vanilla weapon replacement, patch its item SID to reference mod-owned
+`MeshPrototypeSID`, `MeshInWorldPrototypeSID`, `GeneralWeaponSetup` and
+`PlayerWeaponAttributes` definitions. Do not shadow shared skeleton or attachment packages.
+Arsenal's explicit **Replace Base Weapon** mode follows this approach; see
+[replacement setup and scope](doc/cfg_export.md#replacing-a-vanilla-weapon).
+
+The same precaution applies to technician upgrades. A custom `UpgradePrototypeSID` needs an
+entry under each applicable technician's `NPCPrototypes.Upgrades`, including named inheritors.
+Patch both the NPC root and its nested `Upgrades` with `{bpatch}`, then append `[*]` structs
+containing `UpgradePrototypeSID` and an explicit `Enabled = true` or `false`. Preserve donor
+availability rather than replacing native lists or granting every technician access. Arsenal's
+generated importer combines these registrations across weapons into one patch per NPC profile;
+see [Technician availability](doc/cfg_export.md#technician-availability).
 
 ## 4. Advanced Reference & Replacement Logic
 

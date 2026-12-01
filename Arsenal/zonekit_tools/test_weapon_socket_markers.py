@@ -75,6 +75,15 @@ class MarkerTests(unittest.TestCase):
              'sockets': self.records}]}
         self.write_catalogue()
         sockets.refresh_markers(self.scene, self.rig, str(self.path))
+        self.rig.pose.bones['Weapon'].keyframe_insert('location', frame=0)
+        self.rig.animation_data.action.name = 'ArsenalSocketTestIdle'
+        self.rig.animation_data.action['arsenal_source_action'] = 'idle'
+        self.addCleanup(self.remove_idle)
+
+    def remove_idle(self):
+        action = bpy.data.actions.get('ArsenalSocketTestIdle')
+        if action is not None:
+            bpy.data.actions.remove(action, do_unlink=True)
 
     def write_catalogue(self):
         self.path.write_text(json.dumps(self.data), encoding='utf-8')
@@ -239,9 +248,11 @@ class MarkerTests(unittest.TestCase):
             self.scene, self.rig, backup, mapping, magazines, '/SocketTest/SM_weapon')
         magazine_payload = meshes.world_magazine_sockets(
             self.rig, backup, mapping, magazines, '/SocketTest/SM_weapon')
-        self.assertEqual(payload['entries'][0], magazine_payload['entries'][0])
+        self.assertMatrixClose(sockets.socket_matrix(payload['entries'][0]),
+                               sockets.socket_matrix(magazine_payload['entries'][0]))
         mounts = {entry['name']: entry for entry in payload['entries']}
         self.assertEqual(set(mounts), {'jnt_child', 'Muzzle', 'SilencerMuzzleSocket'})
+        reference = meshes.world_reference(self.scene, self.rig, backup)
         for entry in entries:
             data = bpy.data.meshes.new('World attachment')
             points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
@@ -251,14 +262,54 @@ class MarkerTests(unittest.TestCase):
             obj.matrix_world = sockets.marker_rest_matrix(entry.marker)
             sockets.parent_preview(obj, entry.marker, self.rig)
             local, _ = meshes.extract_whole(self.rig, backup, obj, 'Weapon', socket=entry.marker)
-            world, _ = meshes.extract_whole(self.rig, backup, obj, 'Weapon', mapping)
+            world, _ = meshes.extract_whole(
+                self.rig, backup, obj, 'Weapon', mapping, socket=entry.marker, reference=reference)
             try:
                 mount = sockets.socket_matrix(mounts[entry.socket_name])
                 for vertex, expected in zip(local.verts, world.verts):
-                    self.assertLess((mount @ vertex.co - expected.co).length, 0.0001)
+                    self.assertLess((mount @ vertex.co - expected.co).length, 0.001)
             finally:
                 local.free()
                 world.free()
+
+    def test_wizard_default_stock_exports_using_the_real_root_socket(self):
+        from stalker2_arsenal import export_static_mesh as meshes
+        self.records.append({**self.records[0], 'name': 'jnt_offsetSocket'})
+        self.write_catalogue()
+        sockets.refresh_markers(self.scene, self.rig, str(self.path))
+        cfg = self.scene.arsenal_cfg
+        cfg.allow_silencer = cfg.allow_laser = False
+        data = bpy.data.meshes.new('Default stock')
+        data.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+        stock = bpy.data.objects.new('Default stock', data)
+        self.scene.collection.objects.link(stock)
+        stock.vertex_groups.new(name='Weapon').add([0, 1, 2], 1, 'REPLACE')
+        bpy.ops.object.arsenal_attachment_wizard(action='START')
+        wizard = cfg.attachment_wizard
+        wizard.display_name, wizard.category, wizard.installation = 'Standard Stock', 'stock', 'DEFAULT'
+        wizard.mesh_object = stock
+        self.assertEqual(wizard.socket, 'jnt_offsetSocket')
+        self.assertEqual(bpy.ops.object.arsenal_attachment_wizard(action='FINISH'), {'FINISHED'})
+        mounts = meshes.attachment_socket_markers(self.scene, self.rig)
+        marker = mounts[stock]
+        payload = meshes.world_mesh_sockets(
+            self.scene, self.rig, self.rig, {'Weapon': 'jnt_offset'}, [], '/SocketTest/SM_weapon')
+        self.assertEqual([entry['name'] for entry in payload['entries']], ['jnt_offsetSocket'])
+        local, _ = meshes.extract_whole(self.rig, self.rig, stock, 'Weapon', socket=marker)
+        world, _ = meshes.extract_whole(
+            self.rig, self.rig, stock, 'Weapon', {'Weapon': 'jnt_offset'}, socket=marker,
+            reference=meshes.world_reference(self.scene, self.rig, self.rig))
+        try:
+            mount = sockets.socket_matrix(payload['entries'][0])
+            for source, expected in zip(local.verts, world.verts):
+                self.assertLess((mount @ source.co - expected.co).length, 0.001)
+        finally:
+            local.free()
+            world.free()
+        cfg.attachments[0].socket = 'jnt_offset'
+        with self.assertRaisesRegex(RuntimeError, 'Choose "jnt_offsetSocket"'):
+            meshes.world_mesh_sockets(
+                self.scene, self.rig, self.rig, {'Weapon': 'jnt_offset'}, [], '/SocketTest/SM_weapon')
 
     def test_world_mount_uses_baseline_when_socket_edits_are_disabled(self):
         from stalker2_arsenal import export_static_mesh as meshes
@@ -278,6 +329,31 @@ class MarkerTests(unittest.TestCase):
         item.socket = 'MissingSocket'
         with self.assertRaisesRegex(RuntimeError, 'MissingSocket.*Refresh weapon sockets'):
             payload()
+
+    def test_idle_world_attachment_follows_configured_socket_not_its_old_vertex_binding(self):
+        from stalker2_arsenal import export_static_mesh as meshes
+        child = self.rig.pose.bones['jnt_child']
+        child.location.x = 4
+        child.keyframe_insert('location', frame=0)
+        marker = self.scene.arsenal_sockets.entries[0].marker
+        data = bpy.data.meshes.new('Explicit socket part')
+        data.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+        obj = bpy.data.objects.new('Explicit socket part', data)
+        self.scene.collection.objects.link(obj)
+        obj.parent = self.rig
+        obj.vertex_groups.new(name='jnt_child').add([0, 1, 2], 1, 'REPLACE')
+        reference = meshes.world_reference(self.scene, self.rig, self.rig)
+        local, _ = meshes.extract_whole(self.rig, self.rig, obj, 'Weapon', socket=marker)
+        world, _ = meshes.extract_whole(
+            self.rig, self.rig, obj, 'Weapon', {'Weapon': 'jnt_offset', 'jnt_child': 'jnt_child'},
+            socket=marker, reference=reference)
+        try:
+            frame = reference['root'] @ reference['bones'][marker.parent_bone] @ sockets.marker_rest_matrix(marker)
+            for vertex, expected in zip(local.verts, world.verts):
+                self.assertLess((frame @ vertex.co - expected.co).length, 1e-4)
+        finally:
+            local.free()
+            world.free()
 
     def test_world_mounts_include_front_iron_and_stock_silencer(self):
         from stalker2_arsenal import export_static_mesh as meshes
@@ -630,7 +706,7 @@ class MarkerTests(unittest.TestCase):
                 'world_mesh': "StaticMesh'/SocketTest/SM_weapon.SM_weapon'",
                 'skeletal_mesh': "SkeletalMesh'/SocketTest/SK_weapon.SK_weapon'"}
         with patch.object(export_animation, '_build_static_plan', return_value=(
-                self.rig, None, {'Weapon': 'jnt_offset'}, [('main', 'SM_weapon', str(static_file))])), \
+                self.rig, self.rig, {'Weapon': 'jnt_offset'}, [('main', 'SM_weapon', str(static_file))])), \
                 patch.object(export_animation, 'weapon_name', return_value='weapon'), \
                 patch.object(export_animation, 'mod_mount', return_value='/SocketTest'), \
                 patch.object(export_static_mesh, 'plan_static_meshes', return_value=('weapon', [])), \
@@ -649,10 +725,39 @@ class MarkerTests(unittest.TestCase):
             source = Path(script).read_text()
             ast.parse(source)
             self.assertIn('def apply_weapon_sockets(self)', source)
+            self.assertIn('def prepare_release(config)', source)
             self.assertIn('BAKED_MANIFEST = ' + repr(str(Path(script).with_suffix('.json'))), source)
+            info.update(mount='/SocketTest', weapon_id='weapon',
+                        animation_dir='/SocketTest/_STALKER2/Animations/Weapons/pt/weapon')
+            animations = {
+                'player': ['_STALKER2/Animations/Player/AnimSequences/pt/weapon/Idle/AS_fp_weapon_inspect.fbx'],
+                'weapon': ['_STALKER2/Animations/Weapons/pt/weapon/AnimSequences/fp/Idle/AS_weapon_fp_inspect.fbx']}
+            with patch.object(export_unreal, 'find_animation_files', return_value=animations):
+                script, manifest = export_unreal.write_unreal_import(bpy.context)
+                self.assertEqual(manifest['required_plugins'], ['PP_weapon_framework'])
+                self.assertEqual(manifest['inspect']['player'], {
+                    'sequence': '/SocketTest/' + animations['player'][0][:-4],
+                    'montage': '/SocketTest/_STALKER2/Animations/Player/AnimSequences/pt/weapon/Unique/MG_fp_weapon_inspect'})
+                self.assertEqual(manifest['inspect']['weapon']['montage'],
+                                 info['animation_dir'] + '/AnimSequences/fp/Unique/MG_weapon_fp_inspect')
+                ast.parse(Path(script).read_text())
+                animations['weapon'] = []
+                with self.assertRaisesRegex(RuntimeError, 'both the player and weapon'):
+                    export_unreal.write_unreal_import(bpy.context)
             info['skeletal_mesh'] = "SkeletalMesh'/SocketTest/Wrong.Wrong'"
             with self.assertRaisesRegex(RuntimeError, 'differs from the weapon CFG'):
                 export_unreal.write_unreal_import(bpy.context)
+
+    def test_release_entry_runs_in_blender_without_consuming_blender_arguments_or_exiting(self):
+        from stalker2_arsenal import release_package
+        folder = Path(self.folder.name)
+        with patch.object(sys, 'argv', ['blender', '--background', '--python', __file__]), \
+                patch.object(release_package, 'CONFIG', {'project': 'test'}), \
+                patch.object(release_package, 'prepare_release', return_value=folder) as prepare, \
+                patch.object(release_package.os, 'startfile') as open_folder:
+            release_package.run()
+        prepare.assert_called_once_with({'project': 'test'})
+        open_folder.assert_called_once_with(folder)
 
     @unittest.skipUnless(FIXTURES, 'No external ZoneKit donor fixture supplied')
     def test_real_zonekit_reference_frames(self):

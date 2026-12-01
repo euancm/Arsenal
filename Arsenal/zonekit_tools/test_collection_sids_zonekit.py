@@ -68,7 +68,9 @@ def main():
         'game_root': '/ArsenalSocketProbe', 'weapon': 'probe',
         'magazines': [{'sid': 'GunProbe_MagDefault', 'name': 'Default', 'preinstalled': True},
                       {'sid': 'GunProbe_MagExtended', 'name': 'Extended', 'preinstalled': False}],
-        'attachments': [{'sid': 'EN_Silen_2', 'kind': 'silencer'}]}
+        'attachments': [{'sid': 'EN_Silen_2', 'kind': 'silencer'},
+                        {'sid': 'GunProbe_StockDefault', 'kind': 'stock', 'permanent': True},
+                        {'sid': 'GunProbe_StockFolded', 'kind': 'stock', 'permanent': True}]}
     assert importer.sync_collection_sids(collection, {'lines': []}), 'SID update failed'
     assert original.export_text() == before, 'Native rollback snapshot was aliased'
     expected = snapshot(collection, fields)

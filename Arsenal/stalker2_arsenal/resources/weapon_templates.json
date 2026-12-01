@@ -9,6 +9,7 @@
     "part_tokens": [
       "udp"
     ],
+    "extra_parts": [],
     "inventory_size": [
       258,
       128
@@ -168,6 +169,7 @@
     "part_tokens": [
       "smg_vip"
     ],
+    "extra_parts": [],
     "inventory_size": [
       518,
       258
@@ -426,6 +428,7 @@
     "part_tokens": [
       "ak74"
     ],
+    "extra_parts": [],
     "inventory_size": [
       648,
       258
@@ -696,6 +699,7 @@
     "part_tokens": [
       "m86000"
     ],
+    "extra_parts": [],
     "inventory_size": [
       648,
       258
@@ -1010,6 +1014,7 @@
     "part_tokens": [
       "threeline"
     ],
+    "extra_parts": [],
     "inventory_size": [
       778,
       258
@@ -1243,6 +1248,7 @@
     "part_tokens": [
       "pm"
     ],
+    "extra_parts": [],
     "inventory_size": [
       258,
       128
@@ -1394,6 +1400,7 @@
     "part_tokens": [
       "apb"
     ],
+    "extra_parts": [],
     "inventory_size": [
       258,
       128
@@ -1641,6 +1648,7 @@
     "part_tokens": [
       "m1000"
     ],
+    "extra_parts": [],
     "inventory_size": [
       388,
       258
@@ -1860,6 +1868,7 @@
     "part_tokens": [
       "rhino00000"
     ],
+    "extra_parts": [],
     "inventory_size": [
       388,
       258
@@ -2072,6 +2081,7 @@
     "part_tokens": [
       "kora"
     ],
+    "extra_parts": [],
     "inventory_size": [
       258,
       128
@@ -2349,6 +2359,7 @@
     "part_tokens": [
       "aku"
     ],
+    "extra_parts": [],
     "inventory_size": [
       518,
       258
@@ -2591,6 +2602,7 @@
     "part_tokens": [
       "bucket0"
     ],
+    "extra_parts": [],
     "inventory_size": [
       518,
       258
@@ -2877,6 +2889,7 @@
     "part_tokens": [
       "integ"
     ],
+    "extra_parts": [],
     "inventory_size": [
       518,
       258
@@ -3286,6 +3299,7 @@
     "part_tokens": [
       "zubr0"
     ],
+    "extra_parts": [],
     "inventory_size": [
       518,
       258
@@ -3657,6 +3671,12 @@
     "part_tokens": [
       "fora230"
     ],
+    "extra_parts": [
+      {
+        "mesh": "/Game/_Stalker_2/weapons/pistol_mashine_gun/smg_fora230/SM_WPN_Fora230_Cable_01",
+        "part": "offset"
+      }
+    ],
     "inventory_size": [
       518,
       258
@@ -4023,6 +4043,7 @@
     "part_tokens": [
       "m160"
     ],
+    "extra_parts": [],
     "inventory_size": [
       648,
       258
@@ -4338,6 +4359,7 @@
     "part_tokens": [
       "gp3"
     ],
+    "extra_parts": [],
     "inventory_size": [
       648,
       258
@@ -4911,6 +4933,7 @@
     "part_tokens": [
       "fora0"
     ],
+    "extra_parts": [],
     "inventory_size": [
       648,
       258
@@ -5372,6 +5395,7 @@
     "part_tokens": [
       "grim0"
     ],
+    "extra_parts": [],
     "inventory_size": [
       648,
       258
@@ -5778,6 +5802,7 @@
     "part_tokens": [
       "gvi"
     ],
+    "extra_parts": [],
     "inventory_size": [
       648,
       258
@@ -6013,6 +6038,7 @@
     "part_tokens": [
       "kharod000"
     ],
+    "extra_parts": [],
     "inventory_size": [
       648,
       258
@@ -6506,6 +6532,7 @@
     "part_tokens": [
       "lav"
     ],
+    "extra_parts": [],
     "inventory_size": [
       648,
       258
@@ -6832,6 +6859,7 @@
     "part_tokens": [
       "dnipro"
     ],
+    "extra_parts": [],
     "inventory_size": [
       648,
       258
@@ -7309,6 +7337,16 @@
     "mesh": "arev",
     "part_tokens": [
       "arev_base"
+    ],
+    "extra_parts": [
+      {
+        "mesh": "/Game/_Stalker_2/weapons/sturm_riffle/st_arev/SM_Wpn_Arev_Handguard_01",
+        "part": "offset"
+      },
+      {
+        "mesh": "/Game/_Stalker_2/weapons/sturm_riffle/st_arev/SM_Wpn_Arev_Stock_01",
+        "part": "offset"
+      }
     ],
     "inventory_size": [
       648,
@@ -7871,6 +7909,7 @@
     "part_tokens": [
       "pkp00000"
     ],
+    "extra_parts": [],
     "inventory_size": [
       778,
       258
@@ -8096,6 +8135,7 @@
     "part_tokens": [
       "obrez"
     ],
+    "extra_parts": [],
     "inventory_size": [
       518,
       128
@@ -8182,6 +8222,7 @@
     "part_tokens": [
       "toz34"
     ],
+    "extra_parts": [],
     "inventory_size": [
       648,
       258
@@ -8272,6 +8313,7 @@
     "part_tokens": [
       "spsa00"
     ],
+    "extra_parts": [],
     "inventory_size": [
       648,
       258
@@ -8553,6 +8595,7 @@
     "part_tokens": [
       "d1200"
     ],
+    "extra_parts": [],
     "inventory_size": [
       648,
       258
@@ -8926,6 +8969,7 @@
     "part_tokens": [
       "ram2"
     ],
+    "extra_parts": [],
     "inventory_size": [
       648,
       258
@@ -9234,6 +9278,7 @@
     "animation": "skp",
     "mesh": "skp",
     "part_tokens": [],
+    "extra_parts": [],
     "inventory_size": [
       778,
       258
@@ -9676,6 +9721,7 @@
     "part_tokens": [
       "mar"
     ],
+    "extra_parts": [],
     "inventory_size": [
       778,
       258
@@ -10104,6 +10150,16 @@
     "animation": "gp3a",
     "mesh": "gp3a",
     "part_tokens": [],
+    "extra_parts": [
+      {
+        "mesh": "/Game/_Stalker_2/weapons/DMR/dmr_gp3a/SM_Wpn_Gp3a_Handguard_01",
+        "part": "offset"
+      },
+      {
+        "mesh": "/Game/_Stalker_2/weapons/DMR/dmr_gp3a/SM_Wpn_Gp3a_Stock_01",
+        "part": "offset"
+      }
+    ],
     "inventory_size": [
       778,
       258
@@ -10652,6 +10708,7 @@
     "part_tokens": [
       "svm"
     ],
+    "extra_parts": [],
     "inventory_size": [
       778,
       258
@@ -10925,6 +10982,7 @@
     "part_tokens": [
       "m701"
     ],
+    "extra_parts": [],
     "inventory_size": [
       778,
       258
@@ -11223,6 +11281,7 @@
     "part_tokens": [
       "svu"
     ],
+    "extra_parts": [],
     "inventory_size": [
       648,
       258
@@ -11572,6 +11631,7 @@
     "part_tokens": [
       "gauss"
     ],
+    "extra_parts": [],
     "inventory_size": [
       908,
       258
@@ -11716,6 +11776,7 @@
     "part_tokens": [
       "rpg7"
     ],
+    "extra_parts": [],
     "inventory_size": [
       778,
       258

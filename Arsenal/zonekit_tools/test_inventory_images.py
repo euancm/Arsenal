@@ -36,7 +36,7 @@ class InventoryTests(unittest.TestCase):
         self.original_scene = bpy.context.window.scene
         self.existing = {
             name: set(getattr(bpy.data, name)) for name in
-            ('scenes', 'objects', 'collections', 'meshes', 'armatures', 'cameras', 'lights',
+            ('scenes', 'objects', 'collections', 'meshes', 'armatures', 'actions', 'cameras', 'lights',
              'worlds', 'node_groups', 'images', 'materials')
         }
         self.source = bpy.data.scenes.new('Test Weapon Scene')
@@ -183,6 +183,9 @@ class InventoryTests(unittest.TestCase):
                         and prop.identifier not in bpy.types.ID.bl_rna.properties:
                     a, b = getattr(actual.data, prop.identifier), getattr(expected.data, prop.identifier)
                     is_array = getattr(prop, 'is_array', False)
+                    if family == 'upgrade' and prop.identifier == 'clip_end':
+                        self.assertEqual(a, 80000.0)
+                        continue
                     self.assertEqual(tuple(a) if is_array else a, tuple(b) if is_array else b,
                                      (family, prop.identifier))
         self.assertEqual(scene.arsenal_inventory.camera_layout, inventory.CAMERA_LAYOUT)
@@ -251,6 +254,67 @@ class InventoryTests(unittest.TestCase):
         target.standalone_image = image
         self.source.arsenal_cfg.magazines.move(1, 0)
         self.assertEqual(self.source.arsenal_cfg.magazines[0].standalone_image, image)
+
+    def test_preinstalled_parts_are_visible_in_assembly_but_remain_separate_icon_layers(self):
+        cfg = self.source.arsenal_cfg
+        item = cfg.attachments.add()
+        item.name, item.mesh_object, item.preinstalled = 'DefaultPart', self.silencer, True
+        scene = inventory.ensure_scene(bpy.context, self.source)
+        inventory.default_view(scene)
+        visible = {obj.get('arsenal_inventory_source') for obj in scene.arsenal_inventory.geometry.objects
+                   if not obj.hide_render}
+        self.assertIn(self.silencer, visible)
+        self.assertIn(self.full, visible)
+        self.assertNotIn(self.extended, visible)
+        info = {'cfg': cfg, 'sid': 'GunTest', 'weapon_id': 'Test', 'parts': [],
+                'player_sid': 'GunTest_Player', 'magazines': weapon_cfg.collect_magazines(cfg, []),
+                'attachments': [{'settings': item, 'name': item.name, 'sid': 'GunTest_AttachDefaultPart',
+                                 'kind': item.kind, 'socket': item.socket, 'preinstalled': True}]}
+        text = weapon_cfg.general_setup(info)
+        self.assertEqual(text.count('bHiddenInInventory = false'), 2)
+        self.assertNotIn('bHiddenInInventory = true', text)
+
+    def test_reference_magazine_weapon_layers_are_opt_in_and_do_not_redefine_owner_item(self):
+        cfg = self.source.arsenal_cfg
+        magazine = cfg.magazines[0]
+        magazine.use_existing, magazine.existing_sid = True, 'GunViper_MagDefault'
+        with self.assertRaisesRegex(RuntimeError, 'Enable Weapon-specific'):
+            inventory.image_target(self.source, 0, 'inventory')
+        magazine.weapon_image_layers = True
+        target, prop = inventory.image_target(self.source, 0, 'inventory')
+        self.assertEqual((target, prop), (magazine, 'inventory_image'))
+        with self.assertRaisesRegex(RuntimeError, 'standalone'):
+            inventory.image_target(self.source, 0, 'standalone')
+        magazine.inventory_image = bpy.data.images.new('Referenced magazine layer', width=258, height=128, alpha=True)
+        info = {'cfg': cfg, 'sid': 'GunTest', 'weapon_id': 'Test', 'mount': '/TestMod',
+                'player_sid': 'GunTest_Player', 'parts': [], 'output_root': r'C:\unused',
+                'magazines': weapon_cfg.collect_magazines(cfg, [])}
+        with patch.object(export_unreal, 'write_texture') as write:
+            entries = inventory.export_images(info)
+        self.assertEqual(len(entries), 1)
+        self.assertEqual((entries[0]['sid'], entries[0]['family']), ('GunViper_MagDefault', 'inventory'))
+        write.assert_called_once()
+        reference = weapon_cfg.image_reference(info, magazine, 'inventory', 'MagDefault')
+        self.assertIn('WeaponSpecificIcon = ' + reference, weapon_cfg.general_setup(info))
+        self.assertNotIn('SID = GunViper_MagDefault', weapon_cfg.attach_prototypes(info))
+
+    def test_optional_idle_image_snapshot_moves_magazine_and_restores_source_frame(self):
+        from stalker2_arsenal import export_animation
+        scene = inventory.ensure_scene(bpy.context, self.source)
+        bone = self.rig.pose.bones['jnt_magazine']
+        bone.location.y = -5
+        bone.keyframe_insert('location', frame=1)
+        self.rig.animation_data.action.name = 'idle'
+        self.source.arsenal_inventory.use_idle_pose = True
+        bpy.context.view_layer.update()
+        expected = self.full.matrix_world @ self.full.data.vertices[0].co + Vector((0, -5, 0))
+        with patch.object(export_animation, 'find_export_rig', return_value=(self.rig, self.rig)):
+            inventory.sync_geometry(bpy.context, self.source, objects=[self.body, self.full],
+                                    joints={'Weapon': 'Weapon', 'jnt_magazine': 'jnt_magazine'})
+        clone = next(obj for obj in scene.arsenal_inventory.geometry.objects
+                     if obj.get('arsenal_inventory_source') == self.full)
+        self.assertLess((clone.matrix_world @ clone.data.vertices[0].co - expected).length, 1e-5)
+        self.assertEqual(self.source.frame_current, 37)
 
     def test_file_selected_images_resize_pack_and_export_every_inventory_slot(self):
         cfg = self.source.arsenal_cfg
@@ -434,6 +498,8 @@ class InventoryTests(unittest.TestCase):
             def label(self, **kwargs):
                 pass
 
+
+
             def template_icon(self, **kwargs):
                 pass
 
@@ -458,6 +524,25 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual([(entry['family'], entry['sid']) for entry in entries],
                          [('inventory', 'EN_X4Scope_1'), ('upgrade', 'EN_X4Scope_1')])
         self.assertTrue(entries[0]['asset'].endswith('/T_inv_w_Test_AttachScope'))
+
+    def test_technician_only_parts_ignore_saved_standalone_images_but_keep_weapon_layers(self):
+        cfg = self.source.arsenal_cfg
+        item = cfg.attachments.add()
+        item.name, item.kind, item.mesh_object = 'BuiltInLaser', 'laser', self.laser
+        item.technician_only = True
+        item.inventory_image = bpy.data.images.new('Laser layer', width=258, height=128, alpha=True)
+        item.standalone_image = bpy.data.images.new('Obsolete standalone', width=3, height=5, alpha=True)
+        with self.assertRaisesRegex(RuntimeError, 'Technician-only'):
+            inventory.image_target(self.source, -1, 'standalone', 0)
+        self.assertEqual(inventory.image_target(self.source, -1, 'inventory', 0), (item, 'inventory_image'))
+        with tempfile.TemporaryDirectory() as folder:
+            info = {'cfg': cfg, 'sid': 'GunTest', 'weapon_id': 'Test', 'mount': '/TestMod',
+                    'output_root': folder, 'magazines': [],
+                    'attachments': weapon_cfg.collect_attachments(cfg, [(self.laser, ())])}
+            info['attachments'][0]['sid'] = 'GunTest_AttachBuiltInLaser'
+            inventory.check_export_images(info)
+            entries = inventory.export_images(info)
+        self.assertEqual([entry['family'] for entry in entries], ['inventory'])
 
     def test_both_iron_sight_meshes_render_in_one_attachment_layer(self):
         item = self.source.arsenal_cfg.attachments.add()
@@ -533,6 +618,9 @@ class InventoryTests(unittest.TestCase):
             def label(self, **kwargs):
                 pass
 
+            def prop(self, *args, **kwargs):
+                pass
+
             def operator(self, name, **kwargs):
                 properties = SimpleNamespace(clear=True, upgrade_index=9, magazine_index=9, attachment_index=9)
                 self.buttons.append((name, kwargs, properties))
@@ -551,6 +639,7 @@ class InventoryTests(unittest.TestCase):
                     self.assertFalse(props.clear)
 
     def test_attachment_add_button_overrides_last_used_remove_action(self):
+        self.source.arsenal_cfg.advanced_editing = True
         class Layout:
             def __init__(self):
                 self.operators = []
@@ -634,6 +723,50 @@ class InventoryTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'cancelled'):
                 inventory.render_preview(bpy.context, self.source, 'standalone', 1)
         self.assertEqual(camera.location, location)
+
+    def test_weapon_render_creates_default_layers_without_baking_parts_into_the_body(self):
+        cfg = self.source.arsenal_cfg
+        for mesh, installed in ((self.silencer, True), (self.laser, False)):
+            item = cfg.attachments.add()
+            item.name = mesh.name
+            item.mesh_object, item.preinstalled = mesh, installed
+        scene = inventory.ensure_scene(bpy.context, self.source)
+        for family, attachment, expected in (
+                ('inventory', -1, {self.body}),
+                ('upgrade', -1, {self.body}),
+                ('upgrade', 1, {self.body, self.full, self.laser}),
+                ('standalone', 1, {self.laser})):
+            with self.subTest(family=family, attachment=attachment):
+                def cancelled(**kwargs):
+                    shown = {obj['arsenal_inventory_source'] for obj in scene.arsenal_inventory.geometry.objects
+                             if not obj.hide_render}
+                    self.assertEqual(shown, expected)
+                    return {'CANCELLED'}
+
+                stub = SimpleNamespace(data=bpy.data, ops=SimpleNamespace(
+                    render=SimpleNamespace(render=cancelled)))
+                with patch.object(inventory, 'sync_geometry'), patch.object(inventory, 'bpy', stub):
+                    with self.assertRaisesRegex(RuntimeError, 'cancelled'):
+                        inventory.render_preview(bpy.context, self.source, family, attachment_index=attachment)
+        default = cfg.magazines[0]
+        default.use_existing = True
+        default.weapon_image_layers = False
+        for family in ('inventory', 'upgrade'):
+            with self.subTest(family=family), patch.object(inventory, 'render_preview') as render:
+                self.assertEqual(bpy.ops.arsenal.inventory_image(family=family), {'FINISHED'})
+                self.assertEqual(render.call_count, 3)
+                self.assertEqual(render.call_args_list[1].kwargs, {'magazine_index': 0})
+                self.assertEqual(render.call_args_list[2].kwargs, {'attachment_index': 0})
+                self.assertTrue(default.weapon_image_layers)
+        saved = bpy.data.images.new('Authored default layer', width=258, height=128, alpha=True)
+        default.inventory_image = cfg.attachments[0].inventory_image = saved
+        default.weapon_image_layers = False
+        with patch.object(inventory, 'render_preview') as render:
+            self.assertEqual(bpy.ops.arsenal.inventory_image(family='inventory'), {'FINISHED'})
+            render.assert_called_once()
+        self.assertTrue(default.weapon_image_layers)
+        self.assertEqual(default.inventory_image, saved)
+        self.assertEqual(cfg.attachments[0].inventory_image, saved)
 
     def test_existing_named_cameras_are_preserved_during_migration(self):
         scene = inventory.ensure_scene(bpy.context, self.source)
@@ -978,7 +1111,10 @@ class InventoryTests(unittest.TestCase):
                             getattr(scene.arsenal_inventory, f'{family}_camera').data.clip_start,
                             getattr(scene.arsenal_inventory, f'{family}_camera').data.clip_end)
                    for family in inventory.CAMERAS}
-        body = inventory.render_preview(bpy.context, self.source, 'inventory')
+        self.assertEqual(bpy.ops.arsenal.inventory_image(family='inventory'), {'FINISHED'})
+        body = self.source.arsenal_cfg.inventory_image
+        self.assertIsNotNone(self.source.arsenal_cfg.magazines[0].inventory_image.packed_file)
+        self.assertEqual(tuple(self.source.arsenal_cfg.magazines[0].inventory_image.size), (258, 128))
         self.assertEqual(tuple(body.size), (258, 128))
         self.assertIsNotNone(body.packed_file)
         self.assertGreater(body.preview_ensure().image_size[0], 0)

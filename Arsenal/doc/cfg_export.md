@@ -3,6 +3,8 @@
 Panel **4. Create Your Custom Weapon** configures the CFG files a weapon mod needs.
 **Export All** writes them. A CFG-writing failure blocks the export and new import-script
 generation. Do not run an older script after a failed export; old CFG files can remain in the output folder.
+Before exporting animations, Export All preflights valid weapon/magazine/attachment SIDs, upgrade
+blocking/prerequisite/interchangeable references and inventory/upgrade image dimensions.
 
 Files are written under the Output Folder, in `GameLite/ModGameData/<Mod>/`:
 
@@ -22,11 +24,72 @@ namespace. These patches must not be loaded as new prototypes under `ModGameData
 Custom upgrade trees additionally write `UpgradePrototypes/<ID>UpgradePrototypes.cfg` and
 `EffectPrototypes/<ID>UpgradeEffects.cfg`.
 
+## Replacing a vanilla weapon
+
+Enable **Replace Base Weapon** in **4. Create Your Custom Weapon > Weapon** to edit the
+standard weapon selected in **Set Up**, rather than create another weapon item. It is off
+by default and saved in the blend. Select it before generating setup/export scripts for
+a replacement project. For example, the Viper 5 template targets `GunViper_PP`; the
+**Weapon SID** display shows that original SID instead of a generated custom item SID.
+
+The replacement exports the project's current stats, meshes, animations,
+upgrade tree and attachments. It is not an animation-only/delta patch: review the other
+settings before exporting. Keep the upgrade tree unchanged, or choose **Upgrades > Edit / Extend Existing Upgrades**
+to edit a mod-owned tree with the usual technician registrations.
+Existing attachment references gain compatibility with the vanilla SID; new attachments
+and upgrades still have mod-owned SIDs.
+
+Assets are isolated from retail packages. For an English name of `Viper 5` in `Viper5Mod`,
+the asset namespace is `arsenal_viper5mod_viper5`, including static meshes even when the
+main object has an artist-assigned name. The display name does not gain this prefix.
+ZoneKit setup and import recovery accept these underscore-separated asset identifiers;
+do not remove the generated prefix or change the display name to work around validation.
+After updating the add-on, regenerate scripts with **Export All**: existing importers
+contain their own embedded copy of setup validation.
+The exported patch
+`GameLite/GameData/ItemPrototypes/Viper5Mod_viper5WeaponReplacement.cfg` patches only
+`GunViper_PP` and redirects its mesh, general setup and player attributes to mod-owned
+definitions. The usual `ModGameData` weapon-item file is a placeholder, not a second item.
+No shared base-game skeleton, animation blueprint or attachment asset is edited.
+
+Replacement mode also retains the original item's name and description in every language.
+Saved custom weapon text and text-key overrides are ignored in this mode; the English
+Weapon Name in Set Up remains the internal project/asset identifier, not a renamed retail
+weapon. Custom attachment and upgrade names still export normally.
+
+Vanilla weapon spawning and trader stock remain unchanged: NPC distribution controls do
+not apply in replacement mode. Enabled trader rules can still stock purchasable custom
+attachments when **Stock Custom Attachments** is on. Named/unique variants are not
+automatically patched; only the selected standard item is targeted. Do not combine
+multiple replacements of the same weapon SID.
+
+Reload the add-on, save the blend, **Export All**, run the newly generated ZoneKit importer,
+then package. A clean mod is recommended for the first replacement test. This mode does
+not bypass the vanilla-package collision guard: archive stale **mod-owned** vanilla-path
+packages outside Content rather than editing or deleting their base-game counterparts.
+Previously imported custom weapons/assets are not automatically removed.
+
+Switching **Replace Base Weapon** off and exporting/importing again writes an inactive
+placeholder over this project's replacement patch and updates existing-item attachment
+compatibility. Keep the English name unchanged for this transition; renaming a project
+leaves its old generated CFGs behind and requires manual cleanup before packaging.
+
+The replacement CFG graph, namespaces, upgrades, distribution and generated importer are
+regression-tested. The prepared Viper reaches gameplay, but missing upgrade choices and
+replacement visibility remain unresolved. Test a fresh vanilla weapon instance
+in a disposable save, including edited animations, technician installation and attachment
+fitting. Existing saves with installed upgrades need separate compatibility testing.
+
 ## You set (panel)
 
 - Name & Description is the first section, above Weapon.
-- Template (in Set Up): choose an individual standard base-game firearm. The 38 donors cover pistols, SMGs, rifles, shotguns, DMRs/snipers, the machine gun and launcher; named/unique variants are excluded. Choosing one fills in its stats, donor asset names, export category and trader/NPC defaults. The refresh button resets stats. Everything you enter is stored in the .blend. Only the pistol replacement workflow has been tested end to end; other donors are experimental.
-- Weapon: ID, base weapon, name SID, cost, weight, durability.
+  In **Replace Base Weapon** mode it instead explains that the original weapon text is
+  retained; use Set Up's Weapon Name only to identify your project/assets.
+- Template (in Set Up): choose one of 38 standard firearms; named/unique variants are excluded.
+  Selection fills stats, donor asset names, export category and trader/NPC defaults.
+  The refresh button resets stats. Settings are stored in the blend. Gameplay coverage
+  differs by donor and feature; see the [acceptance list](../PLAN.md#active-work-and-acceptance).
+- Weapon: **Replace Base Weapon**, ID, base weapon, name SID, cost, weight, durability.
 - **Weapon SID** in **Weapon** and **Magazine SID** for the selected entry in
   **Ammo & Magazines** show the exact exported item identifiers. Use the copy
   button beside either SID to paste it into another mod or blend. They update
@@ -37,6 +100,140 @@ Custom upgrade trees additionally write `UpgradePrototypes/<ID>UpgradePrototypes
 - Ammo and magazines: max ammo, caliber, and a magazine list (name, full/empty mesh objects, capacity, preinstalled, cost, weight, reload multipliers). If the list is empty, magazines are detected from extra weapon meshes (names containing `full` / `empty`).
 - Attachments: existing game attachments or custom meshes, and either the unchanged template upgrade tree or an editable custom tree.
 
+**Enable Native Magazine Features** under **Ammo & Magazines** is experimental:
+its visible-round, ammo-check, inspect and emergency-reload switches record manifest
+intent only. They do not implement magazine counts, new inputs, notifies or HUD
+behaviour. Leave them off for the normal workflow. The working
+[PP inspect action](exporting_animations.md#pp-weapon-framework-inspect) is separate
+and does not require these switches.
+
+## Attachment and upgrade editor
+
+**Attachments & Upgrades** has three tabs:
+
+- **Attachments**: searchable, reorderable parts list with readable names and image previews.
+  Edit names, descriptions, categories, price and weight in **Basic Info**. Expand
+  **Visual Setup** for meshes, searchable sockets, **Replaces** selections and **Images**.
+  **Gameplay Effects** and **Requirements** edit the linked technician upgrade without
+  having to locate its internal ID. Upgrades that install configured attachments appear
+  only here, not again in the Upgrades list. Their installation cost, effects, requirements,
+  upgrade illustration, tree position and advanced settings remain editable on the attachment.
+  Existing-item references and parts fitted by default hide the name, description and
+  text-key controls; any saved text is retained if you change those settings later.
+  **Replaces** selects the parts that disappear when the attachment is fitted, and
+  supports selecting several parts at once.
+- **Upgrades**: stat and behaviour upgrades without a configured attachment to install.
+  Choose **New Upgrade** to add a meshless upgrade, including when the list is empty or
+  all existing upgrades install attachments. This enables custom-tree editing, retaining
+  saved edits or starting from the donor tree. **Edit / Extend Existing Upgrades** enables
+  editing without adding a node. Select a listed upgrade to edit its effects, price,
+  plain-language **Requires**, **Cannot be used
+  with** and **Installs** relationships. The collapsed **Upgrade Tree** section contains
+  positioning controls and a readable part/column summary.
+- **Economy**: trader and NPC inventory settings; they are hidden on the other tabs.
+
+Custom upgrade trees enable the native technician section for each weapon part they use,
+including sections disabled by the donor (for example Viper's Handguard). The donor's
+section positions are retained. Individual node columns, branch positions, prerequisites
+and technician availability are not silently rearranged or unlocked.
+
+The Viper gameplay report still has missing upgrade choices, first-person replacement
+overlap and a remaining handguard silhouette. Exported registrations/hide lists alone
+do not establish that these runtime issues are fixed; see the
+[active investigation](../PLAN.md#viper-upgrades-and-replacement-visibility).
+
+Only **Basic Info** starts expanded. **Advanced Editing** reveals internal IDs, exact
+behaviour donors, existing-item references, text-key overrides, tree ownership,
+restrictions, connection lines and effect overrides. Existing projects retain their saved
+parts, trees, effects, references and images; opening the editor does not reseed them.
+**Add Manually**, built-in silencer/laser preview layers and the explicit tree reset remain
+available in Advanced Editing. Reordering entries does not change their stable identity.
+Wide sidebars show attachment list/details side by side; narrow sidebars stack them.
+
+Older projects may store attachment installation links as generated SIDs rather than
+stable project references. Local `Gun<OldWeaponID>_Attach<PartID>` links are recognised
+after a weapon rename or replacement-mode change when the custom part ID still matches.
+Explicitly external references retain their external meaning. Selecting the part again
+under **Installs** stores a rename-safe project reference.
+This also applies to **Replaces** on attachments and upgrades: an old generated SID follows
+the uniquely matching mod-owned part after a Mod Name change. The picker preselects it;
+confirming the selection stores a stable reference. Export does not rewrite saved fields.
+Missing, ambiguous and referenced-only replacement targets remain errors, rather than
+guessing a replacement or modifying another mod's item.
+
+If several upgrades install the same part, Basic Info shows a warning and lets you select
+each installation to compare its settings. They are not automatically merged or deleted:
+they can have different effects, prerequisites or prices. Back up the project, select the
+unwanted installation, then use **Advanced Editing > Advanced > Remove This Installation
+Upgrade**. This removes the upgrade, not the physical attachment, and updates local upgrade
+relationships. Review those relationships before exporting. Adding a technician upgrade
+reuses an existing link rather than appending another duplicate.
+
+### Leftover upgrades after removing or renaming parts
+
+The **Attachments** tab shows **Unlinked Attachment Upgrades** whenever an installation
+upgrade has no matching configured part. This includes old generated SIDs and mesh upgrades
+whose installation list is empty. The section is visible without Advanced Editing and is
+independent of the attachment/upgrade search filters.
+
+- **Reassign Attachment** replaces the old installation links with your new selection,
+  keeping the upgrade's effects, price and other settings. Cancel leaves it unchanged.
+  On confirmation, the editor selects the assigned part.
+- **Remove Upgrade** asks for confirmation, then removes only that upgrade and repairs
+  local upgrade relationships. Mesh objects and configured attachments are not deleted.
+
+For example, an old `FullStock` upgrade can still point to
+`Gunviper5_AttachFullStock` after the part was replaced by `SolidStock`. Reassign it to
+SolidStock if you want to keep those upgrade settings, or remove it if the new SolidStock
+installation already has the intended settings. Review multiple installations before
+discarding either version.
+
+Removing a part now clears its local legacy-SID links as well as stable references. Its
+installation upgrades are retained in this review section rather than deleted silently.
+Explicitly external references are preserved. Save and Export All after resolving the
+unwanted entries; don't enable external SIDs merely to silence a removed-part error.
+
+### New Attachment
+
+Use **New Attachment** for the workflow below. **Fitted by Default** needs only the first
+two steps: choose the part and its mesh/socket, then **Create**. Replacement rules,
+gameplay bonuses and images are skipped, including any selections left from changing
+the installation mode. No technician upgrade or part description is generated.
+Its image layers can still be rendered later under **Visual Setup > Images**.
+
+1. Enter a readable name, category, installation mode, cost and weight.
+2. Select the weighted mesh and socket. For a structural part on Viper, use the actual
+   **jnt_offsetSocket** marker, not the **jnt_offset** bone. The wizard selects the available
+   root socket automatically and checks the chosen name against the imported markers.
+   Compatible native donors are chosen automatically;
+   Advanced Editing allows a specific donor. Stock/barrel/handguard templates are automatic.
+3. Tick any mod-owned parts the new part **Replaces**; multiple selections are supported.
+4. Add signed gameplay bonuses, such as **Recoil -5**, for a technician-installed part.
+5. Optionally select already aligned inventory/upgrade layers, then **Create**. Image
+   dimensions are checked; leave them blank to render or select resized images afterwards
+   under **Visual Setup > Images**.
+
+**Technician Upgrade** creates the physical attachment and a linked upgrade that installs
+it, without discarding existing tree edits. It is a permanent part, not trader stock, and
+has weapon image layers rather than a standalone icon. Its **Installation Cost** edits the
+linked upgrade's technician price; its underlying item value remains in Advanced Editing.
+**Separate Attachment** creates
+a purchasable native attachment without cloning the tree. **Fitted by Default** creates
+a preinstalled part without a new upgrade. Structural PP framework families cannot be
+separate items. Templates without technician upgrade donors cannot use the wizard's
+Technician Upgrade mode. Back/Cancel do not append parts or activate tree editing.
+
+For existing numerical effects, editing **Value** or **Display in UI** automatically enables
+a mod-owned override; there is no extra custom-values checkbox to forget. Advanced effect
+settings retain percentages, ranges, benefit and exact prototype choices. Values keep the
+game stat's meaning: negative **Aim Transition Time** is faster, not positive "aim speed".
+Non-numerical effects retain their behaviour selector.
+
+The wizard uses the existing seeded, mod-owned upgrade exporter, not a new additive tree
+patch format. Export All preflight remains authoritative for bone mappings, compatibility
+and references. Generated definitions and Blender workflows are regression-tested; cooked
+installation, slot replacement and final game presentation still require gameplay testing.
+
 **Import Weapon** fills **Attachments & Upgrades** with the donor's compatible attachments.
 AR416's front/rear sights are one custom iron-sight item with two editable meshes. Other
 items, including scopes and grenade launchers, default to **Reference Existing**. Optional
@@ -44,7 +241,8 @@ previews start hidden; show the desired mesh in Blender's Outliner to inspect it
 These previews are rigid reference poses, not independently animated underbarrel weapons.
 Regenerate and run setup before a fresh import to export the expanded preview catalogue.
 
-To reuse the M203, add a **Grenade Launcher** entry, enable **Reference Existing**, enter
+To reuse the M203, enable **Advanced Editing**, **Add Manually**, choose **Grenade Launcher**,
+and in **Advanced** enable **Reference Existing**, enter
 `EN_GLaunch_1`, and choose `SocketOffset` for an AR416-based weapon. A preview mesh is optional.
 Export writes the weapon's compatible-attachment entry and a mod-owned CFG patch appending
 the custom weapon to that item's `FittingWeaponsSIDs`. It does not duplicate or save the
@@ -53,12 +251,125 @@ fitting-weapon entries are preserved. Other mods' referenced items must be insta
 Remove an entry to stop declaring that compatibility; re-export/import updates its CFG.
 Existing projects keep their current list rather than being silently repopulated.
 
-For a custom item, disable **Reference Existing**, set **Base Attachment SID** to the game
-item whose behaviour it should inherit, and assign its separate, weighted mesh and socket.
+For a custom item, disable **Reference Existing** and assign its separate, weighted mesh
+and socket. Native attachment types also need **Base Attachment SID**, the game item whose
+behaviour they inherit. Structural framework types choose their template automatically.
 The **Type** menu includes every real base-game attachment type; custom magazines still use
 **Ammo & Magazines**, and animated underbarrel launchers/shotguns currently require
 **Reference Existing**. Custom iron sights have separate rear/primary and front mesh/socket
-fields. **Preinstalled** makes an item come fitted and hidden in inventory.
+fields. **Preinstalled** makes an item come fitted; its weapon-specific image layer remains
+visible in the composed inventory icon.
+For native types, **Base Attachment SID** determines inherited game behaviour, including
+attachment type and slot; changing **Type** alone does not convert the donor. A silencer must inherit a real
+silencer donor (for example `EN_Silen_2` for the Viper), not a scope rail such as `TopRailViper`.
+Use the search button beside **Base Attachment SID** to choose a known donor matching
+**Type**. Export rejects a known donor of the wrong native attachment type. Its native
+slot and effects are inherited, not invented from the mesh's name or socket.
+**Allow External Behaviour SID** explicitly permits a donor outside the bundled catalogue;
+the supplying mod must exist and its behaviour cannot be verified by the add-on.
+Custom **Barrel**, **Handguard** and **Stock** parts automatically inherit `PPWF_Barrel`,
+`PPWF_Handguard` and `PPWF_Stock`, respectively, from
+`@PP_weapon_framework/ItemPrototypes.cfg`. Their manual donor controls are hidden.
+These are permanent, technician-installed parts (`bPermanent = true`), not foregrips or
+scope rails. Parts in the same framework family share a slot and replace one another.
+Arsenal adds missing first-person `attaching_by_sid` entries without inventing attach/detach
+animations or borrowing another part's montages; existing entries are preserved.
+**Internal** remains a visual classification with an explicitly chosen donor: there is no
+verified generic PP internal-parts template. Pistol-grip/canted-sight families, PP optical/PiP
+integration remain future work. [Inspect montage integration](exporting_animations.md#pp-weapon-framework-inspect)
+is supported separately.
+
+For an existing folding-stock project, change that part's **Type** from **Grip** to **Stock**.
+Keep its mesh, socket, upgrade installation and replacement selections. Old manual donor
+SIDs and imported donor-specific properties are retained in the blend but ignored for
+custom framework types. They are not used to replace scope-rail animation entries.
+An integrally silenced barrel should remain **Silencer** with a real silencer donor when it
+needs inherited suppressed firing behaviour; **Barrel** alone does not supply silencer effects.
+If an existing custom barrel has **Integral Silencer** enabled but export rejects it,
+open **Attachments > Gameplay Effects** and choose **Use Silencer Behaviour**. This changes
+its category and selects a real silencer donor from the current weapon's options (Viper:
+`EN_Silen_2`), or the known catalogue if no weapon-specific option exists. It keeps the mesh,
+socket, replacement selections and linked upgrade settings, and makes the part technician-only.
+The mesh can still depict a complete barrel; the category controls game behaviour, not its shape.
+Referenced items keep their original behaviour: select a real existing silencer under **Installs**.
+
+Install the current [PP Weapon Framework](https://steamcommunity.com/sharedfiles/filedetails/?id=3839943708)
+**source plugin** under ZoneKit's project `Mods` or `Plugins` directory before running a fresh
+**Export All** importer. A Workshop subscription alone is not an unpacked editor dependency.
+An exported [`inspect` action](exporting_animations.md#pp-weapon-framework-inspect) also
+requires the framework, even without structural attachments. The importer checks that its
+inspect component and input assets exist before changing the descriptor or importing assets.
+The importer checks the plugin's `Content/GameLite/ModGameData/PP_weapon_framework/ItemPrototypes.cfg`
+and required family definitions **before** setup recovery, CFG copying or asset imports.
+It updates only the exporting mod's `.uplugin`, preserving other dependencies/settings,
+with the exact `Name = PP_weapon_framework`, `Activate = true`, **`Enabled = true`** for
+editor work and cooking. `Activate = true` alone does not activate a disabled dependency
+in the cook commandlet. Otherwise `@PP_weapon_framework/ItemPrototypes.cfg` cannot resolve,
+followed by missing inherited fields such as `Type`, `Icon` and `MaxStackCount` on stocks.
+Do not fill in those fields manually: restore the dependency's editor settings instead.
+Restart ZoneKit after a descriptor change and before retrying packaging. Regenerate older
+importers with **Export All**, or they can switch the dependency off again.
+
+**Release warning:** the editor/cook descriptor is not release-ready. The framework
+documents that an enabled release dependency can crash startup when Workshop mount order
+has not mounted it yet. Keep it enabled in the editor and use **Prepare Release** below;
+the release copy alone gets **`Enabled = false`**. Changing the source descriptor after
+packaging does not repair an existing archive; switching it off before cooking instead
+reintroduces the unresolved-template failure. List PP Weapon Framework as a required
+Workshop item and activate it alongside the weapon mod in game. Dependencies are not automatically
+removed when a later export stops using structural parts or inspect, since another weapon in the same
+mod may still require them. Native-only/legacy manifests do not change plugin descriptors.
+**Reference Existing** parts keep their owning mod's definitions and do not automatically
+declare a PP dependency just because their visual Type is Stock, Barrel or Handguard.
+Generated inheritance, dependency handling and native binding readback are checked;
+framework slot replacement and actual first-person/world visibility still need gameplay acceptance.
+
+### Preparing a release package
+
+After a fresh **Export All**, run the new importer in ZoneKit. A successful import creates
+`<ZoneKit>/Stalker2/Mods/<Mod>/Arsenal/prepare_release.py`, a self-contained Python script.
+No `.cmd` launcher, separate Python installation or manual dependency editing is needed.
+
+1. Use ZoneKit's normal **Package Mod** and wait for it to finish successfully.
+2. In ZoneKit's **Python bar**, enter `py "<full path to Arsenal/prepare_release.py>"`.
+   The importer prints the exact command in the Output Log. Alternatively, open the same
+   generated script in Blender's **Text Editor** and choose **Run Script** (`Alt+P`).
+3. Use the files in the newly opened, timestamped **Arsenal/Releases** folder for installation
+   or distribution, **not** the original editor-mode package. Replace the old installed
+   version rather than installing both copies alongside one another.
+
+The command reads the mod's native Windows staging output and creates a separate release
+copy. It disables only the PP framework dependency in the **packaged** mod descriptor.
+All other extracted pak payloads are hash-checked after native repacking; mounts and file
+paths must match. Other paks and IoStore `.utoc`/`.ucas` companions are copied byte-for-byte
+and verified. `verification.json` records source/output hashes. The editor descriptor,
+original staging files, framework source and installed game files are not changed.
+Each run keeps previous releases and opens the new folder only after verification succeeds.
+Both editor entry points ignore the host application's command-line arguments and report
+failures as Python errors without exiting the editor. Preparation runs synchronously, so
+the editor can briefly appear busy. The script still uses ZoneKit's native UnrealPak.
+
+Preparation stops on an active cook/archive tool, missing/partial output, duplicate or unsafe
+paths, signed packages, a missing descriptor, native-tool errors or verification mismatches.
+Details are in `Arsenal/prepare_release.log`. Failed work is not promoted to a release folder.
+Only unsigned native Windows output under the project's `Mods` layout is supported.
+Native asset bytes are preserved; this does not verify gameplay or fix unrelated crashes.
+
+**Prepare Release does not upload or install the mod.** ZoneKit's original package/upload
+buttons are unchanged; an uploader reading the original staging folder will still read the
+editor-mode package. Publish the prepared output instead. PP Framework must still be
+installed and enabled separately by players; it is not bundled.
+
+### Replacement behaviour
+
+Use **Visual Setup > Replaces > Select...** to tick one or several mod-owned project parts.
+The installed attachment is added to each old part's native
+`HideOnAttachPrototypeIDInstalled` list. For example, a silenced barrel can hide both
+`StandardBarrel` and `StandardHandguard`. Referenced/shared items cannot be rewritten as
+hide targets: make a mod-owned custom copy first. Advanced static-part names retain the
+legacy `HideStaticMeshParts` route, but must name an actual exported part.
+These are exported relationships, not a guarantee of correct component hiding for
+every donor; the Viper replacement report remains open.
 Price, weight, text and standalone image controls apply only to custom items. Referenced
 items still have **Inventory image** and **Upgrade image** layers, because they show the item
 on this weapon. The inventory layer is written as `WeaponSpecificIcon`; see
@@ -146,15 +457,19 @@ does not create another item SID.
 
 Set **Socket** to this weapon's game magazine bone/socket (usually `jnt_magazine`,
 but template names vary). **Preinstalled** and the two reload multipliers remain
-weapon-specific. Mesh selectors, capacity, cost/weight, text and image controls
+weapon-specific. Mesh selectors, capacity, cost/weight, text and image controls normally
 are hidden because the owning item supplies those. Their previous values remain
 stored if the checkbox is later cleared, but are not used to define the reference.
 
 Export writes the existing SID into compatible attachments, reload settings and,
 if selected, preinstalled attachments. The generated import manifest also uses
 it for AnimCollection reload/attach maps and montage attachment notifies. No new
-magazine item, mesh prototypes, localisation or images are generated for the
+magazine item, mesh prototypes or localisation are generated for the
 referenced entry. No weapon-specific geometry override is added.
+Optionally enable **Weapon-specific Image Layers** to select a **Preview Full Mesh** and
+render aligned inventory/upgrade overlays for this weapon. Those PNGs and compatibility
+icon references are mod-owned; the referenced magazine's meshes, behaviour, text and
+standalone icon remain unchanged. Without this opt-in, saved image assignments stay unused.
 
 On the **owning weapon**, leave **Reference Existing Magazine** unchecked and enter
 the other weapons' item SIDs in **Extra Weapon SIDs**, separated by commas (for
@@ -191,7 +506,7 @@ Defaults also apply on export when the sections have never been opened.
 **Trader Inventories** selects a base-game weapon trader, then offers:
 
 - **Stock Custom Attachments** applies to all traders for this weapon. When enabled (the default),
-  each purchasable custom magazine, silencer and laser gets an independent stock roll at each
+  each purchasable custom magazine or attachment gets an independent stock roll at each
   enabled weapon trader, at half the weapon's **effective** stock chance. For example, a 50%
   effective weapon chance gives each attachment a 25% chance; a 40% weapon-entry chance behind a
   50% pool gate gives each attachment a 10% chance. A successful roll stocks one item. The rolls
@@ -287,16 +602,19 @@ different ranks/difficulties; CFG regression tests do not establish runtime spaw
 
 ## Custom upgrade tree
 
-**Use Base Weapon Upgrade Tree** retains the existing behaviour: the weapon references the
-template's unmodified upgrades. Uncheck it to populate an editable tree from that template
+The default keeps the template's unmodified upgrades. In **Upgrades**, select
+**Edit / Extend Existing Upgrades** to populate an editable tree from that template
 (the selected individual weapon). All template upgrades appear, with their original effects,
 costs, weapon parts, positions, prerequisites and mutually exclusive branches.
 Weapons with no base upgrades, such as Gauss and RPG-7, seed an empty tree.
 
-Select an upgrade to edit:
+Select an upgrade to edit. The technical fields below live in **Advanced Editing** or the
+corresponding collapsed section; they are not all displayed at once:
 
-- **ID**: unique within this tree. Prerequisite, exclusion and interchangeability lists use these
-  IDs, separated by commas. Update those lists if you rename or remove a referenced upgrade.
+- **ID**: unique within this tree. Use **Select...** beside **Requires**, **Blocks** and
+  **Interchangeable** for checkbox lists containing upgrade nodes, not attachment/mesh IDs.
+  Selected local references survive renaming and are removed when their target is deleted.
+  Legacy manually typed IDs are retained, but do not gain rename tracking until selected.
 - **Cost**, **Weapon Part**, **Column**, **Position** and **Connection Lines** define the technician
   screen layout. Connectors are comma-separated `Top`, `Down` or `None`.
 - **Modification** writes the game's `IsModification` flag: game templates use it for hardware
@@ -304,26 +622,37 @@ Select an upgrade to edit:
   switch to enable custom values and does not create an attachment or an effect by itself.
   Leave it off for a plain damage/recoil upgrade, or retain the donor's setting when editing.
 - **Hide Without Required Item** hides an upgrade until its required item is available.
+- **Has Mesh** and **Is Separate Item** mark visual/structural upgrades; they do not
+  generate hardware themselves. Under **Installs Attachments**, select the actual configured
+  parts. Under **Replaces / Hides**, tick every old part those installed attachments replace.
+  Multiple selections generate native reverse hide relationships on the mod-owned old parts.
+  Comma-separated local names/current SIDs also work in **Manual / External IDs**.
+  **Integral Silencer** retains `IsSilencer = true` but now requires an installed silencer:
+  the real silencer donor supplies suppressed behaviour, not the flag alone.
 - **Prerequisite Upgrade IDs**, **Mutually Exclusive Upgrade IDs** and **Interchangeable Upgrade IDs**
   are remapped to this weapon's mod-owned upgrade SIDs on export. Invalid IDs, self-references,
   duplicate references and prerequisite cycles block export instead of generating a broken tree.
 - **Required Item SIDs**, **Required Skills** and **Keep Base Global-variable Restrictions** control
   access. The latter retains the donor's blueprint/quest variable restrictions unless unchecked.
   Clearing it does not clear the separately editable item or skill requirements.
-- **Attachment SIDs** list hardware installed by the upgrade. Matching custom silencer/laser SIDs
-  replace their donor attachment references automatically. Other donor hardware references are
-  retained: they still need compatible meshes and weapon configuration; changing an upgrade
-  does not generate new sockets or hardware geometry.
+- **Installs Attachments > Select...** lists configured attachments. Checkbox selections store
+  stable project identities and resolve current SIDs at export, including after a weapon
+  rename or toggling **Replace Base Weapon**. Legacy donor references still map to an
+  unambiguous custom counterpart. Unknown/stale SIDs and ambiguous donor aliases block export.
+  **Manual / External IDs** retains existing strings for review instead of discarding them;
+  **Allow External Attachment SIDs** explicitly permits references supplied outside the
+  project/native catalogue. Those external definitions must actually exist.
+  An attachment SID never belongs in **Interchangeable**; choose another upgrade there.
 - **Name & Description** supports the same multilingual inputs as weapons. Blank fields retain
   donor text. Entered fields export as `sid_upgrades_Gun<WeaponID>_Upgrade_<ID>_name` and
   `_description`, and are imported automatically into the mod's localisation text asset.
 - **Select Image** packs a custom module illustration at its original dimensions and exports a
   mod-owned UI texture. **X** restores the donor illustration. This is separate from the large
   weapon/component **Upgrade image** preview.
-- **Functionality** groups effects by the stat they change. Choose **Damage**, **Recoil**, etc.
+- **Gameplay Effects** groups effects by the stat they change. Choose **Damage**, **Recoil**, etc.
   once rather than searching through every 10/15/20-percent game preset. The Effect menu tooltip
-  and the text below it explain each type. Selecting a numerical type enables **Custom Values**.
-  For +15% damage, choose **Damage**, enable **Percentage** and set **Value** to `15`; for
+  and the text below it explain each type. Editing a numerical value enables its override.
+  For +15% damage, choose **Damage**, retain **Percentage** and set **Value** to `15`; for
   -20% recoil, choose **Recoil** and set **Value** to `-20`.
   **Value Range** exposes separate Minimum/Maximum inputs if needed. Signed values modify the
   affected game stat, not a generic "improvement" amount: negative recoil is beneficial, whereas
@@ -338,12 +667,36 @@ Select an upgrade to edit:
 
 The **+ / -** buttons add/remove custom upgrades and effects. An empty custom tree is permitted.
 **Reset Tree to Template** replaces the custom tree, text and image assignments after confirmation.
+It and **Use Base Weapon Upgrade Tree** are in **Advanced Editing > Advanced**.
 Toggling back to the base tree preserves custom edits but excludes them from new exports. Changing
 the weapon template does not discard an existing custom tree; reset explicitly to use the new one.
 
 Generated upgrade/effect definitions inherit the donor through `@BaseGame` references and use
-new SIDs. No shared base-game definitions or assets are edited. Export All, run the fresh
-ZoneKit importer, package and verify the technician layout and effect behaviour in game.
+new SIDs. No shared base-game definitions or assets are edited.
+
+### Technician availability
+
+Custom upgrade SIDs also need entries in each technician's `NPCPrototypes.Upgrades` list.
+Arsenal registers each custom node with the same technicians, and the same enabled/disabled
+states, as its selected base upgrade. Renaming a node does not change this policy. Named
+technicians inheriting those lists receive direct patches too; patching their parent alone
+is insufficient. Native upgrade entries, technician skills and the custom node's item,
+skill and blueprint/quest requirements remain intact.
+
+The generated ZoneKit importer combines all imported weapons into
+`Content/GameLite/GameData/NPCPrototypes/<Mod>_ArsenalTechnicianUpgrades.cfg`, with one
+append-only patch per technician. Registration settings share the existing persistent
+`<mod folder>/Arsenal/distribution.json` state outside Content. Keep this state with the
+mod project; do not hand-edit the combined CFG. Reimporting one weapon preserves the others.
+An empty custom tree, or switching back to **Use Base Weapon Upgrade Tree**, removes that
+weapon's custom registrations on its next import.
+
+For existing mods, reload the add-on, use **Export All**, run the freshly generated importer,
+then repackage. Repeat for each weapon with custom upgrades: old exported scripts do not
+contain these registrations. No manual technician editing is required. Native-CFG extraction,
+multi-weapon composition and importer regressions pass. The user confirmed successful custom
+upgrade installation at Viper 5 technicians on 2026-12-01. This does not verify other templates,
+every technician layout, numerical effects, mesh replacements or suppressed behaviour.
 
 ## Fire modes and recoil
 
@@ -381,8 +734,10 @@ does not guarantee that its settings win when two files define the same SID.
 
 ## Taken from the template weapon
 
-Recoil pattern, blend curve, camera shake and audio events (not editable). The base upgrade
-tree is unchanged unless custom-tree editing is enabled. Fresh imports retain donor-specific
+Recoil pattern, blend curve and camera shake retain template defaults. Firing audio
+defaults also follow the template, but **Firing Sound** can select a different verified
+donor set as described below. The base upgrade tree is unchanged unless custom-tree
+editing is enabled. Fresh imports retain donor-specific
 attachment settings; legacy silencer/laser checkbox fallbacks still use UDP-style blocks.
 
 ## Name and description (localisation)

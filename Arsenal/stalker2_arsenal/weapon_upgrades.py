@@ -89,6 +89,12 @@ def get_effect_value(item):
 
 def set_effect_value(item, value):
     item.value_min = item.value_max = value
+    item.custom = effect_type(item) not in NON_NUMERIC
+
+
+def effect_display_changed(item, context):
+    if effect_type(item) not in NON_NUMERIC:
+        item.custom = True
 
 
 def get_effect_range(item):
@@ -160,6 +166,7 @@ def split_ids(value, label):
 
 
 def collect(info):
+    from . import weapon_references
     cfg = info['cfg']
     if getattr(cfg, 'keep_upgrades', True):
         return []
@@ -170,20 +177,50 @@ def collect(info):
             or len({name.casefold() for name in names}) != len(names):
         raise RuntimeError('Upgrade IDs must be unique and contain only letters, digits and underscores.')
     mapping = {name: f'Gun{info["weapon_id"]}_Upgrade_{name}' for name in names}
+    base_rows = DEFAULTS['templates'].get(info['cfg'].setup_template, ())
+    base_aliases = {}
+    for row in base_rows:
+        base_name = row['sid'].split('_Upgrade_', 1)[1]
+        base_aliases[row['sid']] = row['sid']
+        base_aliases[base_name] = row['sid']
     result, graph = [], {}
     for item in cfg.upgrades:
         base = prototype(item)
         values = {}
+        custom_prerequisites = []
         for attr in ('required', 'blocking', 'interchangeable'):
-            refs = split_ids(getattr(item, attr), f'{item.name} {attr}')
-            if item.name in refs or any(ref not in mapping for ref in refs):
-                raise RuntimeError(f'Upgrade "{item.name}" {attr} must refer to other IDs in this custom tree.')
-            values[attr] = refs
+            refs = weapon_references.upgrade_refs(cfg, getattr(item, attr), f'{item.name} {attr}')
+            resolved = []
+            for ref in refs:
+                if ref == item.name:
+                    raise RuntimeError(
+                        f'Upgrade "{item.name}" {attr} cannot reference itself. '
+                        'Use another custom ID or a base-donor upgrade SID.')
+                if ref not in mapping and ref not in base_aliases:
+                    raise RuntimeError(
+                        f'Upgrade "{item.name}" {attr} contains unknown upgrade ID "{ref}". '
+                        'Use a custom upgrade ID or a base-donor upgrade SID shown in the seeded tree.')
+                resolved.append(ref)
+                if attr == 'required' and ref in names:
+                    custom_prerequisites.append(ref)
+            values[attr] = resolved
+            if len(set(resolved)) != len(resolved):
+                raise RuntimeError(f'Upgrade "{item.name}" {attr} selects the same upgrade more than once.')
         if set(values['required']) & set(values['blocking']):
             raise RuntimeError(f'Upgrade "{item.name}" requires an upgrade it also blocks.')
-        graph[item.name] = values['required']
-        for attr in ('attachments', 'required_items', 'skills'):
+        graph[item.name] = custom_prerequisites
+        for attr in ('required_items', 'skills'):
             values[attr] = split_ids(getattr(item, attr), f'{item.name} {attr}')
+        values['attachments'] = weapon_references.attachment_refs(
+            info, item.attachments, f'Upgrade "{item.name}" attachments',
+            allow_external=item.allow_external, native=base['AttachPrototypeSIDs'])
+        weapon_references.hide_targets(info, item.replace_default_mesh, item.name + ' replaces')
+        if item.integral_silencer and not (
+                any(weapon_references.DONORS.get(sid) == 'Silencer' for sid in values['attachments'])
+                or any(attachment['sid'] in values['attachments'] and attachment['kind'] == 'silencer'
+                       for attachment in info.get('attachments', ()))):
+            raise RuntimeError(f'Upgrade "{item.name}": Integral Silencer requires an installed '
+                               'Silencer attachment with a real silencer behaviour donor.')
         lines = split_ids(item.connection_lines, f'{item.name} connection lines')
         if any(line not in ('None', 'Top', 'Down') for line in lines):
             raise RuntimeError('Upgrade connection lines must be None, Top or Down.')
@@ -210,6 +247,7 @@ def collect(info):
 
     for name in graph:
         visit(name, set())
+    weapon_references.hide_rules(info, result)
     return result
 
 
@@ -230,13 +268,35 @@ def image_asset(info, item):
     return f'{info["mount"]}/UI/Arsenal/{info["weapon_id"]}/T_upgrade_{info["weapon_id"]}_{item.name}'
 
 
+def _technician_upgrades(rows):
+    bindings = {}
+    for row in rows:
+        profiles = DEFAULTS['technicians'][row['base']['technician_group']]
+        if not profiles:
+            raise RuntimeError(
+                f'Upgrade "{row["settings"].name}" has no technician registrations for its base '
+                f'upgrade "{row["settings"].template_sid}". Choose a base upgrade offered by a technician.')
+        for profile, enabled in profiles.items():
+            bindings.setdefault(profile, []).append({'sid': row['sid'], 'enabled': enabled})
+    return [{'root': profile, 'upgrades': upgrades} for profile, upgrades in sorted(bindings.items())]
+
+
+def technician_upgrades(info):
+    return _technician_upgrades(collect(info))
+
+
 def files(info):
     from .weapon_cfg import Writer, number
 
     rows = collect(info)
     if not rows:
         return {}
+    _technician_upgrades(rows)
     mapping = {row['settings'].name: row['sid'] for row in rows}
+    base_aliases = {}
+    for row in DEFAULTS['templates'].get(info['cfg'].setup_template, ()):
+        base_aliases[row['sid']] = row['sid']
+        base_aliases[row['sid'].split('_Upgrade_', 1)[1]] = row['sid']
     upgrades, effects = Writer(), Writer()
 
     def array(writer, name, values):
@@ -261,16 +321,23 @@ def files(info):
                 ('IsModification', str(item.modification).lower()),
                 ('HiddenWihoutItem', str(item.hidden_without_item).lower())):
             upgrades.line(f'{field} = {value}')
+        if item.integral_silencer:
+            upgrades.line('IsSilencer = true')
         for attr, field in (('required', 'RequiredUpgradePrototypeSIDs'),
                             ('blocking', 'BlockingUpgradePrototypeSIDs'),
                             ('interchangeable', 'InterchangeableUpgradePrototypeSIDs')):
-            array(upgrades, field, [mapping[name] for name in values[attr]])
+            resolved = [mapping[ref] if ref in mapping else base_aliases.get(ref, ref)
+                        for ref in values[attr]]
+            array(upgrades, field, resolved)
+        if item.replace_default_mesh.strip():
+            from . import weapon_references
+            _targets, static = weapon_references.hide_targets(
+                info, item.replace_default_mesh, item.name + ' replaces')
+            if static:
+                array(upgrades, 'HideStaticMeshParts', static)
         for attr, field in (('attachments', 'AttachPrototypeSIDs'),
                             ('required_items', 'RequiredItemPrototypeSIDs'), ('skills', 'Skills')):
             refs = values[attr]
-            if attr == 'attachments':
-                refs = [next((attachment['sid'] for attachment in info.get('attachments', [])
-                              if attachment['template'] == ref), ref) for ref in refs]
             array(upgrades, field, refs)
         array(upgrades, 'ConnectionLines', [f'EConnectionLineState::{value}' for value in values['connection_lines']])
         if not item.keep_restrictions:
@@ -331,3 +398,18 @@ def export_images(info):
             entries.append({'file': relative(path, info['output_root']), 'sid': row['sid'],
                             'family': 'upgrade_module', 'asset': asset})
     return entries
+
+
+def check_export_images(info):
+    """Preflight upgrade images and part-hide references before animation export begins."""
+    from . import weapon_references
+    rows = collect(info)
+    weapon_references.hide_rules(info, rows)
+    problems = []
+    for row in rows:
+        item = row['settings']
+        if item.image and (not all(item.image.size) or item.image.channels != 4):
+            problems.append(
+                f'Upgrade "{item.name}" needs a readable RGBA module image; '
+                f'got {tuple(item.image.size)} pixels.')
+    return problems

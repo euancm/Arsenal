@@ -115,6 +115,32 @@ def validated_unreal_path(value, label):
     return value.rstrip('/')
 
 
+def inspect_animation(info, animations):
+    weapon = info['weapon_id']
+    stems = {'player': f'AS_fp_{weapon}_inspect', 'weapon': f'AS_{weapon}_fp_inspect'}
+    found = {}
+    for kind, stem in stems.items():
+        paths = [path for path in animations[kind]
+                 if os.path.splitext(os.path.basename(path))[0].casefold() == stem.casefold()]
+        if len(paths) > 1:
+            raise RuntimeError(f'Multiple {kind} inspect animations were exported.')
+        if paths:
+            found[kind] = paths[0]
+    if not found:
+        return None
+    if len(found) != 2:
+        raise RuntimeError('Inspect requires both the player and weapon animation; export the inspect action again.')
+    root = info['animation_dir']
+    player_root = re.sub('/Animations/Weapons/', '/Animations/Player/AnimSequences/', root, flags=re.IGNORECASE)
+    if player_root == root:
+        raise RuntimeError('Inspect requires the weapon AnimBP under an Animations/Weapons folder.')
+    targets = {'player': f'{player_root}/Unique/MG_fp_{weapon}_inspect',
+               'weapon': f'{root}/AnimSequences/fp/Unique/MG_{weapon}_fp_inspect'}
+    return {kind: {'sequence': info['mount'] + '/' + os.path.splitext(path)[0],
+                   'montage': targets[kind]}
+            for kind, path in found.items()}
+
+
 def write_unreal_import(context, *, animation_paths=None):
     export = context.scene.arsenal_export
     rig, backup, bone_joints, plan = animation_export._build_static_plan(context)
@@ -137,6 +163,9 @@ def write_unreal_import(context, *, animation_paths=None):
         animation_files = {kind: [path for path in paths if path in expected]
                            for kind, paths in animation_files.items()}
 
+    from . import inventory_images, setup_panel, weapon_cfg, weapon_sockets, weapon_distribution, weapon_references
+    info = weapon_cfg.build_context(context)
+    inspect = inspect_animation(info, animation_files)
     main, main_bones, others = static_mesh.classify_meshes(rig, context.scene, bone_joints)
     managed, game = collect_materials([main] + [obj for obj, _bones in others])
 
@@ -167,8 +196,6 @@ def write_unreal_import(context, *, animation_paths=None):
     else:
         weapon_skeleton = f'{mount}/_STALKER2/SkeletalMeshes/weapons/pt/{animation_name}/SK_{animation_name}'
 
-    from . import inventory_images, setup_panel, weapon_cfg, weapon_sockets, weapon_distribution
-    info = weapon_cfg.build_context(context)
     world_sockets = static_mesh.world_mesh_sockets(
         context.scene, rig, backup, bone_joints, info['magazines'],
         info['world_mesh'].split("'")[1].split('.')[0])
@@ -191,16 +218,29 @@ def write_unreal_import(context, *, animation_paths=None):
     reticles = scope_reticles.export_reticles(info, weapon_folder, relative)
     setup_config = setup_panel.build_config(context)
     setup_config.update(export_dir=output_root, dry_run=False, export=False)
+    distribution = weapon_distribution.payload(info)
+    distribution['technician_upgrades'] = weapon_upgrades.technician_upgrades(info)
 
+    plugins = weapon_references.required_plugins(info)
+    if inspect and weapon_references.FRAMEWORK_PLUGIN not in plugins:
+        plugins.append(weapon_references.FRAMEWORK_PLUGIN)
     manifest = {
         'version': MANIFEST_VERSION,
         'setup': setup_config,
-        'distribution': weapon_distribution.payload(info),
+        'distribution': distribution,
         'localization': localization,
         'ui_images': ui_images,
         'reticles': reticles,
         'magazines': magazines,
         'attachments': weapon_cfg.compatible_attachment_sids(info),
+        'required_plugins': plugins,
+        'native_magazine_features': bool(info['cfg'].native_magazine_features),
+        'native_magazine_options': {
+            'visible_rounds': bool(info['cfg'].native_visible_rounds),
+            'ammo_check': bool(info['cfg'].native_ammo_check),
+            'inspect': bool(info['cfg'].native_inspect),
+            'emergency_reload': bool(info['cfg'].native_emergency_reload),
+        } if info['cfg'].native_magazine_features else {},
         'weapon': animation_name,
         'template_weapon': context.scene.stalker2_animation_importer.weapon_name.strip(),
         'replace_existing_assets': True,
@@ -219,8 +259,12 @@ def write_unreal_import(context, *, animation_paths=None):
         'materials': materials,
         'game_materials': game,
     }
+    if inspect:
+        manifest['inspect'] = inspect
     if socket_payload is not None:
         manifest['weapon_sockets'] = socket_payload
+    if getattr(info['cfg'], 'replace_base_weapon', False):
+        manifest['replacement_weapon'] = info['sid']
     if world_sockets is not None:
         manifest['world_mesh_sockets'] = world_sockets
 
@@ -245,6 +289,8 @@ def write_unreal_import(context, *, animation_paths=None):
         script = script.replace('DISTRIBUTION_SOURCE = None', f'DISTRIBUTION_SOURCE = {handle.read()!r}', 1)
     script = script.replace('DISTRIBUTION_DEFAULTS = None',
                             f'DISTRIBUTION_DEFAULTS = {weapon_distribution.DEFAULTS!r}', 1)
+    with open(os.path.join(os.path.dirname(__file__), 'release_package.py'), encoding='utf-8') as handle:
+        script = script.replace('RELEASE_SOURCE = None', f'RELEASE_SOURCE = {handle.read()!r}', 1)
     with open(script_path, 'w', encoding='utf-8') as handle:
         handle.write(script)
     return script_path, manifest

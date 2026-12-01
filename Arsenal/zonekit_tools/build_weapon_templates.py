@@ -139,6 +139,22 @@ def attachment_options(setup, attachments, meshes):
     return result
 
 
+def extra_parts(setup):
+    """Default weapon geometry stored separately from the animated part files."""
+    parts = []
+    for row in setup['WeaponStaticMeshParts'].values():
+        if not isinstance(row, dict):
+            continue
+        path = asset_path(row['MeshPath'])
+        if '/animmesh/' in path.lower() or '_sm_' in path.rsplit('/', 1)[-1].lower():
+            continue
+        socket = row['SocketName']
+        if not socket.startswith('jnt_'):
+            raise ValueError(f'Default part {path} requires an unsupported named socket: {socket}')
+        parts.append({'mesh': path, 'part': socket[4:]})
+    return parts
+
+
 def build(folder, destination):
     items = parse(folder / 'ItemPrototypes.cfg')
     items.update(parse(folder / 'ItemPrototypes' / 'WeaponPrototypes.cfg'))
@@ -193,6 +209,7 @@ def build(folder, destination):
             'base_weapon': sid, 'label': label, 'enum_id': enum_id,
             'category': category, 'animation': animation.lower(), 'mesh': mesh.lower(),
             'part_tokens': sorted(part_tokens),
+            'extra_parts': extra_parts(setup),
             'inventory_size': [int(item['ItemGridWidth']) * 130 - 2,
                                int(item['ItemGridHeight']) * 130 - 2],
             'ammo_types': [row['AmmoType'].split('::')[-1] for row in setup['AmmoTypeProjectiles'].values()],

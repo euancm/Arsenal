@@ -16,6 +16,15 @@ REFERENCE_SPACE = 'arsenal_socket_reference_space'
 FRAME_VERSION = 1
 
 
+def missing_mount_message(name, socket_names):
+    suggestion = name + 'Socket'
+    if suggestion in socket_names:
+        return (f'Mount "{name}" has no socket marker. Choose "{suggestion}" under '
+                'Attachments > Visual Setup > Socket. Reset All only restores existing socket markers.')
+    return (f'Mount "{name}" has no socket marker. Refresh weapon sockets, '
+            'or choose an existing socket under Attachments > Visual Setup > Socket.')
+
+
 def socket_matrix(transform):
     validate_socket_transform(transform)
     roll, pitch, yaw = map(math.radians, transform['rotation'])
@@ -137,6 +146,18 @@ def catalogue_mesh(path, source_mesh='', donor_name=''):
     if len(meshes) != 1:
         raise RuntimeError('The socket catalogue does not identify exactly one imported weapon mesh.')
     return meshes[0]
+
+
+def catalogue_has_socket(path, rig, name):
+    """Return whether a named effective socket exists for the imported weapon mesh."""
+    if not os.path.isfile(path):
+        return False
+    try:
+        mesh = catalogue_mesh(path, donor_name=rig.get('arsenal_donor_mesh_name', ''))
+    except (OSError, ValueError, RuntimeError, json.JSONDecodeError):
+        return False
+    return any(record['effective'] and record['name'].casefold() == name.casefold()
+               for record in mesh['sockets'])
 
 
 def socket_group(name):

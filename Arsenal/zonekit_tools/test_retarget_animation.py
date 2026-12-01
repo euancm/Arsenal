@@ -41,6 +41,137 @@ def remove_object(obj):
 
 
 class RetargetTests(unittest.TestCase):
+    def test_numbered_idle_stand_in_is_not_confused_with_a_numbered_real_partner(self):
+        pair = ('IdleToOffsetAim_01', r'C:\AS_FP_Player_Arev_IdleToOffsetAim_01.fbx',
+                r'C:\AS_FP_Arev_Idle_01.fbx')
+        self.assertEqual(stalker2_animation_importer.stand_in_half(pair), 'weapon')
+        player_stand_in = ('boltlock', r'C:\AS_FP_Player_Arev_Idle_01.fbx',
+                          r'C:\AS_FP_Arev_boltlock.fbx')
+        self.assertEqual(stalker2_animation_importer.stand_in_half(player_stand_in), 'player')
+        variant = ('Grenlaunch_Idle_01', r'C:\AS_fp_gun_Grenlaunch_Idle_01.fbx',
+                   r'C:\AS_gun_fp_Grenlaunch_Idle_02.fbx')
+        self.assertIsNone(stalker2_animation_importer.stand_in_half(variant))
+        self.assertTrue(stalker2_animation_importer.is_variant_pair(variant))
+
+    def test_idle_weapon_stand_in_follows_player_carrier_but_real_pairs_keep_object_motion(self):
+        player = armature('PlayerCarrier', [('jnt_weapon', None)])
+        weapon = armature('IdleWeapon', [('jnt_offset', None), ('jnt_bolt', 'jnt_offset')])
+        master = armature('Combined', [('jnt_weapon', None), ('jnt_offset', None),
+                                      ('jnt_bolt', 'jnt_offset')])
+        try:
+            player.scale = (1.5, 1.5, 1.5)
+            weapon.scale = (2.0, 2.0, 2.0)
+            for frame, rotation in ((1, 0.0), (5, 0.8)):
+                carrier = player.pose.bones['jnt_weapon']
+                carrier.location = (frame, -2.0, 3.0)
+                carrier.rotation_mode = 'XYZ'
+                carrier.rotation_euler.z = rotation
+                carrier.keyframe_insert('location', frame=frame)
+                carrier.keyframe_insert('rotation_euler', frame=frame)
+                root = weapon.pose.bones['jnt_offset']
+                root.location = (0.25, 0.5, 0.75)
+                root.rotation_mode = 'XYZ'
+                root.rotation_euler.x = 0.2
+                root.keyframe_insert('location', frame=frame)
+                root.keyframe_insert('rotation_euler', frame=frame)
+                weapon.location = (20.0, frame, 8.0)
+                weapon.keyframe_insert('location', frame=frame)
+            for stand_in in (False, True):
+                with self.subTest(stand_in=stand_in):
+                    constraints = stalker2_animation_importer._copy_bone_transforms(
+                        master, ((player, player.animation_data.action), (weapon, weapon.animation_data.action)),
+                        weapon_stand_in=stand_in)
+                    try:
+                        for frame in (1, 3, 5):
+                            bpy.context.scene.frame_set(frame)
+                            bpy.context.view_layer.update()
+                            carrier = (player.matrix_world @ player.pose.bones['jnt_weapon'].matrix
+                                       if stand_in else weapon.matrix_world)
+                            for name in ('jnt_offset', 'jnt_bolt'):
+                                expected = carrier @ weapon.pose.bones[name].matrix
+                                actual = master.matrix_world @ master.pose.bones[name].matrix
+                                self.assertLess(max(abs(a - b) for row_a, row_b in zip(actual, expected)
+                                                    for a, b in zip(row_a, row_b)), 1e-4)
+                    finally:
+                        stalker2_animation_importer._remove_constraints(constraints)
+                    self.assertFalse(weapon.constraints)
+                    self.assertFalse(any(bone.constraints for bone in master.pose.bones))
+        finally:
+            for obj in (player, weapon, master):
+                remove_object(obj)
+
+    def test_idle_weapon_stand_in_without_player_carrier_fails_before_adding_constraints(self):
+        with self.assertRaisesRegex(RuntimeError, 'player has no jnt_weapon'):
+            stalker2_animation_importer._copy_bone_transforms(
+                self.source, ((self.source, self.clip), (self.rig, self.leftover)),
+                weapon_stand_in=True)
+        self.assertFalse(self.rig.constraints)
+        self.assertFalse(any(bone.constraints for bone in self.source.pose.bones))
+
+    def test_player_only_weapon_motion_survives_baking_and_source_cleanup(self):
+        player = armature('PlayerClip', [('jnt_weapon', None)])
+        weapon = armature('WeaponIdle', [('jnt_offset', None)])
+        master = armature('BakedMaster', [('jnt_weapon', None), ('jnt_offset', None)])
+        names = [obj.name for obj in (player, weapon, master)]
+        try:
+            for frame, angle in ((1, 0.0), (5, 0.8)):
+                carrier = player.pose.bones['jnt_weapon']
+                carrier.location.x = frame
+                carrier.rotation_mode = 'XYZ'
+                carrier.rotation_euler.z = angle
+                carrier.keyframe_insert('location', frame=frame)
+                carrier.keyframe_insert('rotation_euler', frame=frame)
+            weapon.location = (20.0, -4.0, 6.0)
+            weapon.pose.bones['jnt_offset'].location = (0.25, 0.5, 0.75)
+            weapon.pose.bones['jnt_offset'].keyframe_insert('location', frame=1)
+            expected = {}
+            for frame in range(1, 6):
+                bpy.context.scene.frame_set(frame)
+                bpy.context.view_layer.update()
+                expected[frame] = (player.matrix_world @ player.pose.bones['jnt_weapon'].matrix
+                                   @ weapon.pose.bones['jnt_offset'].matrix)
+            imported = [([obj], [obj.animation_data.action], obj, obj.animation_data.action)
+                        for obj in (player, weapon)]
+            pair = ('IdleToOffsetAim_01', r'C:\AS_FP_Player_Test_IdleToOffsetAim_01.fbx',
+                    r'C:\AS_test_fp_idle.fbx')
+            with mock.patch.object(stalker2_animation_importer, '_import_fbx', side_effect=imported):
+                action = stalker2_animation_importer._import_pair(bpy.context, master, pair)
+            self.assertTrue(all(bpy.data.objects.get(name) is None for name in names[:2]))
+            self.assertFalse(any(bone.constraints for bone in master.pose.bones))
+            master.animation_data_create().action = action
+            master.animation_data.action_slot = action.slots[0]
+            for frame, want in expected.items():
+                bpy.context.scene.frame_set(frame)
+                got = master.matrix_world @ master.pose.bones['jnt_offset'].matrix
+                self.assertLess(max(abs(want[row][column] - got[row][column])
+                                    for row in range(4) for column in range(4)), 1e-4)
+        finally:
+            for name in names:
+                obj = bpy.data.objects.get(name)
+                if obj is not None:
+                    remove_object(obj)
+
+    def test_arev_export_prefixes_pair_idle_and_idle_aim(self):
+        with tempfile.TemporaryDirectory(prefix='arsenal-arev-') as root:
+            player = Path(root) / '_STALKER2' / 'Animations' / 'Player'
+            weapon = Path(root) / '_STALKER2' / 'Animations' / 'Weapons'
+            stems = (
+                (player, 'AS_FP_Player_Arev_Idle_01'),
+                (player, 'AS_FP_Player_Arev_Idle_Aim_01'),
+                (weapon, 'AS_FP_Arev_Idle_01'),
+                (weapon, 'AS_FP_Arev_Idle_Aim_01'),
+            )
+            for folder, stem in stems:
+                path = folder / stem
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.with_suffix('.fbx').touch()
+            pairs, player_only, weapon_only, ambiguous = (
+                stalker2_animation_importer._scan_library(root, 'arev'))
+            keys = {pair[0] for pair in pairs}
+            self.assertIn('Idle_01', keys)
+            self.assertIn('Idle_Aim_01', keys)
+            self.assertEqual((player_only, weapon_only, ambiguous), ([], [], []))
+
     def setUp(self):
         self.actions_before = set(bpy.data.actions)
         self.source = armature('Source', [('s_' + name, parent and 's_' + parent) for name, parent in CHAIN])

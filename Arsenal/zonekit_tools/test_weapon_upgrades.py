@@ -15,6 +15,8 @@ import bpy
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import stalker2_arsenal as addon
 from stalker2_arsenal import export_unreal, weapon_cfg, weapon_upgrades
+from stalker2_arsenal import upgrade_editor
+from stalker2_arsenal import weapon_references as refs
 from stalker2_arsenal.weapon_presets import PRESETS
 
 
@@ -49,6 +51,8 @@ class UpgradeTests(unittest.TestCase):
 
     def custom(self):
         self.cfg.keep_upgrades = False
+        if not self.cfg.upgrades or self.cfg.upgrade_template != self.cfg.setup_template:
+            weapon_upgrades.seed_tree(self.cfg)
         return self.cfg.upgrades
 
     def test_base_tree_is_unchanged_and_does_not_generate_custom_prototypes(self):
@@ -56,8 +60,40 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(weapon_upgrades.files(self.info), {})
         self.assertEqual(weapon_upgrades.localization_entries(self.info), [])
         self.assertEqual(weapon_upgrades.export_images(self.info), [])
+        self.assertEqual(weapon_upgrades.technician_upgrades(self.info), [])
         for sid in PRESETS['TemplatePistol']['upgrades']:
             self.assertIn('= ' + sid, weapon_cfg.general_setup(self.info))
+
+    def test_custom_upgrades_match_donor_technicians_including_disabled_entries(self):
+        item = self.custom()[0]
+        item.name = 'RenamedLaser'
+        base = weapon_upgrades.prototype(item)
+        groups = list(weapon_upgrades.DEFAULTS['technicians'])
+        groups[base['technician_group']] = {'Linza': True, 'Hors': False}
+        with patch.dict(weapon_upgrades.DEFAULTS, technicians=groups):
+            bindings = weapon_upgrades.technician_upgrades(self.info)
+        offered = {binding['root']: upgrade['enabled']
+                   for binding in bindings for upgrade in binding['upgrades']
+                   if upgrade['sid'] == 'GunTest_Upgrade_RenamedLaser'}
+        self.assertEqual(offered, {'Linza': True, 'Hors': False})
+        self.assertNotIn(item.template_sid, str(bindings))
+
+    def test_custom_upgrade_enables_its_native_section_without_replacing_donor_positions(self):
+        item = self.custom()[0]
+        item.target_part = 'Handguard'
+        info = dict(self.info, player_sid='GunTest_Player')
+        for replacement in (False, True):
+            with self.subTest(replacement=replacement):
+                self.cfg.replace_base_weapon = replacement
+                text = weapon_cfg.weapon_prototypes(info)
+                patch = ' {bpatch}' if replacement else ''
+                self.assertIn('SectionSettings : struct.begin' + patch + '\n', text)
+                self.assertIn('[1] : struct.begin' + patch + '\n         SectionIsEnabled = true\n'
+                              '         UpgradeTargetPartType = EUpgradeTargetPartType::Handguard', text)
+                self.assertNotIn('TopPosition', text)
+                self.assertNotIn('LeftPosition', text)
+        self.cfg.keep_upgrades = True
+        self.assertNotIn('SectionSettings', weapon_cfg.weapon_prototypes(info))
 
     def test_every_template_seeds_complete_layout_and_preserves_defaults(self):
         for template, preset in PRESETS.items():
@@ -82,6 +118,198 @@ class UpgradeTests(unittest.TestCase):
                 for row in rows:
                     for name in row['values']['required'] + row['values']['blocking']:
                         self.assertIn('= GunTest_Upgrade_' + name, text)
+
+    def attachment(self, name, kind='muzzle', template=None):
+        if template is None:
+            game = next(game for key, _label, game, _number in weapon_cfg.ATTACHMENT_KINDS if key == kind)
+            template = next(sid for sid, actual in refs.DONORS.items() if actual == game)
+        settings = self.cfg.attachments.add()
+        settings.name, settings.kind, settings.template_sid = name, kind, template
+        record = {'settings': settings, 'name': name, 'kind': kind, 'template': template,
+                  'sid': f'GunTest_Attach{name}', 'socket': 'Muzzle', 'object': None,
+                  'mesh_path': "StaticMesh'/TestMod/Part.Part'"}
+        self.info.setdefault('attachments', []).append(record)
+        return record
+
+    def test_visual_upgrade_hides_multiple_owned_parts_through_native_attachment_rules(self):
+        item = self.custom()[0]
+        barrel = self.attachment('StandardBarrel')
+        handguard = self.attachment('StandardHandguard')
+        silencer = self.attachment('SilencedBarrel', 'silencer', 'EN_Silen_2')
+        item.has_mesh = True
+        item.separate_item = False
+        item.integral_silencer = True
+        item.attachments = refs.token(silencer['settings'])
+        item.replace_default_mesh = 'StandardBarrel, ' + refs.token(handguard['settings'])
+        text = '\n'.join(weapon_upgrades.files(self.info).values())
+        self.assertIn('IsSilencer = true', text)
+        self.assertIn('[0] = GunTest_AttachSilencedBarrel', text)
+        self.assertNotIn('HideStaticMeshParts', text)
+        rules = refs.hide_rules(self.info, weapon_upgrades.collect(self.info))
+        self.assertEqual(rules, {barrel['sid']: [silencer['sid']], handguard['sid']: [silencer['sid']]})
+        text = weapon_cfg.attach_prototypes(self.info)
+        self.assertEqual(text.count('HideOnAttachPrototypeIDInstalled : struct.begin {bskipref}'), 2)
+        self.assertEqual(text.count('[0] = GunTest_AttachSilencedBarrel'), 2)
+        self.assertIn('MeshInWorldPrototypeSID = GunTest_AttachSilencedBarrel', text)
+        item.attachments = ''
+        with self.assertRaisesRegex(RuntimeError, 'Integral Silencer'):
+            weapon_upgrades.collect(self.info)
+        item.integral_silencer = False
+        with self.assertRaisesRegex(RuntimeError, 'select the attachment'):
+            weapon_upgrades.collect(self.info)
+        self.cfg.keep_upgrades = True
+        silencer['settings'].hide_default_mesh = 'MissingDefaultPart'
+        with self.assertRaisesRegex(RuntimeError, 'unknown.*part'):
+            weapon_upgrades.check_export_images(self.info)
+
+    def test_local_reference_selection_survives_attachment_upgrade_and_namespace_renames(self):
+        upgrades = self.custom()
+        target = upgrades[0]
+        target.required, target.blocking = '', ''
+        dependent = upgrades[1]
+        dependent.required = refs.token(target)
+        dependent.blocking = ''
+        target.name = 'RenamedUpgrade'
+        part = self.attachment('FoldingStock')
+        target.attachments = refs.token(part['settings'])
+        part['settings'].name = part['name'] = 'RenamedStock'
+        part['sid'] = 'GunOtherNamespace_AttachRenamedStock'
+        self.info['weapon_id'] = 'OtherNamespace'
+        rows = weapon_upgrades.collect(self.info)
+        self.assertEqual(rows[1]['values']['required'], ['RenamedUpgrade'])
+        self.assertEqual(rows[0]['values']['attachments'], [part['sid']])
+        self.cfg.active_upgrade = 0
+        bpy.ops.object.arsenal_cfg_upgrade_edit(action='REMOVE')
+        self.assertEqual(self.cfg.upgrades[0].required, '')
+
+    def test_legacy_replacements_follow_mod_renames_and_picker_saves_stable_links(self):
+        upgrade = self.custom()[0]
+        stock = self.attachment('StandardStock', 'stock', 'PPWF_Stock')
+        handguard = self.attachment('StandardHandguard', 'handguard', 'PPWF_Handguard')
+        buttcap = self.attachment('Buttcap', 'stock', 'PPWF_Stock')
+        for part in self.info['attachments']:
+            part['sid'] = 'Gunarsenal_vipermod_vipercustom_Attach' + part['name']
+        old_stock = 'Gunarsenal_viper5mod_vipercustom_AttachStandardStock'
+        old_handguard = 'Gunarsenal_viper5mod_vipercustom_AttachStandardHandguard'
+        buttcap['settings'].hide_default_mesh = old_stock
+        upgrade.attachments = refs.token(buttcap['settings'])
+        upgrade.replace_default_mesh = old_stock + ', ' + old_handguard
+        rules = refs.hide_rules(self.info, weapon_upgrades.collect(self.info))
+        self.assertEqual(rules, {stock['sid']: [buttcap['sid']], handguard['sid']: [buttcap['sid']]})
+        self.assertEqual(weapon_cfg.attach_prototypes(self.info).count(
+            '[0] = ' + buttcap['sid']), 2)
+        self.assertEqual(buttcap['settings'].hide_default_mesh, old_stock)
+
+        context = SimpleNamespace(scene=self.scene, window_manager=SimpleNamespace(
+            invoke_props_dialog=lambda operator, **kwargs: {'RUNNING_MODAL'}))
+        for owner, field, attachment_index, upgrade_index, targets in (
+                (buttcap['settings'], 'hide_default_mesh', 2, -1, [stock]),
+                (upgrade, 'replace_default_mesh', -1, 0, [stock, handguard])):
+            with self.subTest(field=field):
+                choices = self.cfg.attachment_wizard.replacements
+                properties = SimpleNamespace(
+                    attachment_index=attachment_index, upgrade_index=upgrade_index, field=field,
+                    replace_links=False, choices=choices, external='', owner=lambda cfg: owner)
+                self.assertEqual(weapon_cfg.ARSENAL_OT_CfgReferences.invoke(properties, context, None),
+                                 {'RUNNING_MODAL'})
+                self.assertEqual(properties.external, '')
+                self.assertEqual({choice.value for choice in choices if choice.selected},
+                                 {refs.token(target['settings']) for target in targets})
+                self.assertEqual(weapon_cfg.ARSENAL_OT_CfgReferences.execute(properties, bpy.context),
+                                 {'FINISHED'})
+                self.assertEqual(getattr(owner, field), ', '.join(refs.token(target['settings']) for target in targets))
+
+    def test_legacy_replacements_reject_missing_ambiguous_and_referenced_targets(self):
+        self.attachment('Stock', 'stock', 'PPWF_Stock')
+        self.attachment('Other_AttachStock', 'stock', 'PPWF_Stock')
+        for value in ('GunOld_AttachMissing', 'GunOld_AttachOther_AttachStock'):
+            with self.subTest(value=value), self.assertRaisesRegex(RuntimeError, 'unknown or ambiguous'):
+                refs.hide_targets(self.info, value, 'Replacement')
+        referenced = self.attachment('ExistingStock', 'stock', 'PPWF_Stock')
+        referenced['existing_sid'] = 'SomeOtherModStock'
+        referenced['settings'].use_existing = True
+        with self.assertRaisesRegex(RuntimeError, 'unknown or ambiguous'):
+            refs.hide_targets(self.info, 'GunOld_AttachExistingStock', 'Replacement')
+        with self.assertRaisesRegex(RuntimeError, 'not mod-owned'):
+            refs.hide_targets(self.info, referenced['sid'], 'Replacement')
+        with self.assertRaisesRegex(RuntimeError, 'duplicate replacement'):
+            refs.hide_targets(self.info, 'Stock, GunOld_AttachStock', 'Replacement')
+
+    def test_wrong_reference_kinds_donors_and_external_ids_are_explicit_errors(self):
+        item = self.custom()[0]
+        item.attachments = 'GunOldNamespace_AttachStock'
+        with self.assertRaisesRegex(RuntimeError, 'unknown attachment'):
+            weapon_upgrades.collect(self.info)
+        item.allow_external = True
+        self.assertEqual(weapon_upgrades.collect(self.info)[0]['values']['attachments'],
+                         ['GunOldNamespace_AttachStock'])
+        item.attachments = ''
+        item.interchangeable = 'GunTest_AttachStock'
+        with self.assertRaisesRegex(RuntimeError, 'unknown upgrade'):
+            weapon_upgrades.collect(self.info)
+        part = self.attachment('Quiet', 'silencer', 'TopRailViper')
+        with self.assertRaisesRegex(RuntimeError, 'Silencer.*PlankScope'):
+            refs.validate_donor(part['settings'], 'TopRailViper')
+        self.assertEqual(bpy.ops.object.arsenal_cfg_donor(attachment_index=0, donor='EN_Silen_2'),
+                         {'FINISHED'})
+        refs.validate_donor(part['settings'], part['settings'].template_sid)
+
+    def test_structural_types_choose_framework_inheritance_without_a_manual_donor(self):
+        mesh = bpy.data.objects.new('Structural part', None)
+        self.addCleanup(bpy.data.objects.remove, mesh)
+        for kind, template in (('stock', 'PPWF_Stock'), ('barrel', 'PPWF_Barrel'),
+                               ('handguard', 'PPWF_Handguard')):
+            with self.subTest(kind=kind):
+                self.cfg.attachments.clear()
+                item = self.cfg.attachments.add()
+                item.name, item.kind, item.socket = 'Part', kind, 'jnt_offset'
+                item.mesh_object = mesh
+                for legacy in ('', 'TopRailViper'):
+                    item.template_sid = legacy
+                    parts = weapon_cfg.collect_attachments(self.cfg, [(mesh, ())])
+                    self.assertEqual(parts[0]['template'], template)
+                    self.assertEqual(item.template_sid, legacy)
+                    parts[0].update(sid='GunTest_AttachPart')
+                    self.info['attachments'] = parts
+                    text = weapon_cfg.attach_prototypes(self.info)
+                    self.assertIn('{refurl=@PP_weapon_framework/ItemPrototypes.cfg;'
+                                  f'refkey={template}}}', text)
+                    self.assertNotIn('refkey=TopRailViper', text)
+                    self.assertIn('bPermanent = true', text)
+                    binding = weapon_cfg.compatible_attachment_sids(self.info)[0]
+                    self.assertEqual(binding, {
+                        'sid': 'GunTest_AttachPart', 'kind': kind, 'permanent': True,
+                        'framework_template': template})
+                    self.assertEqual(refs.required_plugins(self.info), ['PP_weapon_framework'])
+                item.use_existing, item.existing_sid = True, 'OtherModsPart'
+                self.info['attachments'] = weapon_cfg.collect_attachments(self.cfg, [])
+                self.assertEqual(refs.required_plugins(self.info), [])
+
+    def test_framework_templates_cannot_be_used_as_native_donors(self):
+        part = self.attachment('NotAStock', 'grip', 'PPWF_Stock')
+        part['settings'].allow_external = True
+        with self.assertRaisesRegex(RuntimeError, 'Stock'):
+            refs.validate_donor(part['settings'], 'PPWF_Stock')
+
+    def test_reference_checkbox_operator_keeps_selected_targets_and_manual_native_ids(self):
+        item = self.custom()[0]
+        part = self.attachment('SelectedPart')
+        other = self.attachment('OtherPart')
+        value = refs.token(part['settings'])
+        result = bpy.ops.object.arsenal_cfg_references(
+            upgrade_index=0, attachment_index=-1, field='attachments',
+            choices=[{'name': 'SelectedPart', 'value': value, 'selected': True},
+                     {'name': 'OtherPart', 'value': refs.token(other['settings']), 'selected': False}],
+            external='EN_Laser_1')
+        self.assertEqual(result, {'FINISHED'})
+        self.assertEqual(item.attachments, value + ', EN_Laser_1')
+        self.assertEqual(weapon_upgrades.collect(self.info)[0]['values']['attachments'],
+                         [part['sid'], 'EN_Laser_1'])
+        ui = SimpleNamespace(filter_name='selected', bitflag_filter_item=1, use_filter_invert=False)
+        flags, _order = weapon_cfg.ARSENAL_UL_CfgReferenceChoices.filter_items(
+            ui, None, self.cfg, 'attachments')
+        self.assertEqual([entry.name for entry, flag in zip(self.cfg.attachments, flags) if flag & 1],
+                         ['SelectedPart'])
 
     def test_toggling_base_tree_retains_custom_edits_and_images(self):
         items = self.custom()
@@ -175,9 +403,12 @@ class UpgradeTests(unittest.TestCase):
             weapon_upgrades.collect(self.info)
         weapon_upgrades.seed_tree(self.cfg)
         self.cfg.active_upgrade = 1
+        removed_name = self.cfg.upgrades[self.cfg.active_upgrade].name
         bpy.ops.object.arsenal_cfg_upgrade_edit(action='REMOVE')
-        with self.assertRaisesRegex(RuntimeError, 'other IDs'):
-            weapon_upgrades.collect(self.info)
+        weapon_upgrades.collect(self.info)
+        for item in self.cfg.upgrades:
+            for value in (item.required, item.blocking, item.interchangeable):
+                self.assertNotIn(removed_name, value.split(','))
 
     def test_empty_custom_tree_stays_empty_until_explicit_reset_or_add(self):
         items = self.custom()
@@ -199,8 +430,8 @@ class UpgradeTests(unittest.TestCase):
         self.cfg.allow_laser = True
         text = weapon_cfg.general_setup(self.info)
         self.assertIn('[0] = GunTest_Upgrade_Attachment_Laser', text)
-        text = '\n'.join(weapon_upgrades.files(dict(self.info, attachments=[
-            {'template': 'EN_Laser_1', 'sid': 'GunTest_AttachLaser'}])).values())
+        self.attachment('Laser', 'laser', 'EN_Laser_1')
+        text = '\n'.join(weapon_upgrades.files(self.info).values())
         self.assertIn('[0] = GunTest_AttachLaser', text)
         self.assertNotIn('[0] = EN_Laser_1', text)
 
@@ -255,14 +486,32 @@ class UpgradeTests(unittest.TestCase):
                               return_value=(rig, None, {}, [('test', 'SM_Test', static)])), \
                     patch.object(export_unreal.animation_export, 'weapon_name', return_value='test'), \
                     patch.object(export_unreal.static_mesh, 'plan_static_meshes', return_value=('test', [])), \
+                    patch.object(export_unreal.static_mesh, 'world_mesh_sockets', return_value=None), \
                     patch.object(export_unreal.static_mesh, 'classify_meshes',
                                  return_value=(SimpleNamespace(material_slots=[]), [], [])), \
                     patch.object(export_unreal.export_skeleton, 'plan_skeleton', side_effect=ValueError('no donor')), \
                     patch.object(weapon_cfg, 'build_context', return_value=info):
-                export_unreal.write_unreal_import(bpy.context)
+                _script, normal = export_unreal.write_unreal_import(bpy.context)
+                self.assertNotIn('replacement_weapon', normal)
+                self.assertEqual(normal['required_plugins'], [])
+                stock = self.attachment('Stock', 'stock', 'PPWF_Stock')
+                info['attachments'] = [stock]
+                self.cfg.replace_base_weapon = True
+                info.update(sid='GunUDP_HG', general_sid='GunTest_HG')
+                script, replacement = export_unreal.write_unreal_import(bpy.context)
+                self.assertEqual(replacement['replacement_weapon'], 'GunUDP_HG')
+                self.assertEqual(replacement['distribution']['sid'], 'GunUDP_HG')
+                self.assertEqual(replacement['distribution']['operations'], [])
+                self.assertEqual(replacement['required_plugins'], ['PP_weapon_framework'])
+                self.assertTrue(replacement['attachments'][0]['permanent'])
+                self.assertEqual(replacement['attachments'][0]['framework_template'], 'PPWF_Stock')
+                self.assertNotIn('source_sid', replacement['attachments'][0])
+                compile(Path(script).read_text(encoding='utf-8'), script, 'exec')
             manifest = json.loads(Path(folder, 'import_test.json').read_text())
             self.assertEqual(manifest['ui_images'][0]['family'], 'upgrade_module')
             self.assertEqual(manifest['localization'][0]['SID'], 'sid_upgrades_GunTest_Upgrade_Attachment_Laser_name')
+            self.assertEqual(manifest['distribution']['technician_upgrades'],
+                             weapon_upgrades.technician_upgrades(info))
 
     def test_custom_upgrade_settings_survive_blend_round_trip(self):
         item = self.custom()[0]
@@ -287,6 +536,10 @@ class UpgradeTests(unittest.TestCase):
 
     def test_custom_tree_panel_wires_each_button_with_explicit_actions_and_targets(self):
         self.custom()
+        self.cfg.active_upgrade = 1
+        self.cfg.editor_tab = 'UPGRADES'
+        self.cfg.editor_visual = self.cfg.editor_gameplay = True
+        self.cfg.advanced_editing = self.cfg.editor_advanced = True
 
         class Layout:
             def __init__(self):
@@ -317,13 +570,591 @@ class UpgradeTests(unittest.TestCase):
         weapon_cfg.ARSENAL_PT_CfgAttachments.draw(panel, bpy.context)
         actions = [properties.action for name, properties in layout.buttons
                    if name == 'object.arsenal_cfg_upgrade_edit']
-        self.assertEqual(actions, ['RESET', 'ADD', 'REMOVE', 'CLEAR_IMAGE', 'ADD_EFFECT', 'REMOVE_EFFECT'])
+        self.assertEqual(actions, ['ADD', 'REMOVE', 'CLEAR_IMAGE', 'ADD_EFFECT', 'REMOVE_EFFECT', 'RESET'])
+        active = self.cfg.active_upgrade
+        self.assertNotIn(active, upgrade_editor.attachment_upgrade_indices(self.cfg))
         image = next(properties for name, properties in layout.buttons if name == 'arsenal.inventory_image_file')
-        self.assertEqual((image.upgrade_index, image.magazine_index, image.attachment_index), (0, -1, -1))
+        self.assertEqual((image.upgrade_index, image.magazine_index, image.attachment_index), (active, -1, -1))
         clear_text = next(properties for name, properties in layout.buttons
                           if name == 'object.arsenal_cfg_clear_text')
         self.assertEqual((clear_text.upgrade_index, clear_text.magazine_index, clear_text.attachment_index),
-                         (0, -1, -1))
+                         (active, -1, -1))
+
+    def wizard(self, name='Folding Stock', category='stock', installation='UPGRADE'):
+        bpy.ops.object.arsenal_attachment_wizard(action='START')
+        wizard = self.cfg.attachment_wizard
+        wizard.display_name, wizard.category, wizard.installation = name, category, installation
+        mesh = bpy.data.meshes.new('Wizard mesh')
+        obj = bpy.data.objects.new('Wizard part', mesh)
+        self.scene.collection.objects.link(obj)
+        self.addCleanup(bpy.data.meshes.remove, mesh)
+        self.addCleanup(bpy.data.objects.remove, obj, do_unlink=True)
+        wizard.mesh_object = obj
+        return wizard
+
+    def test_quick_create_builds_linked_upgrade_replacements_and_signed_effects(self):
+        part = self.attachment('StandardStock', 'stock', 'PPWF_Stock')
+        wizard = self.wizard()
+        part['settings'].mesh_object = wizard.mesh_object
+        part['settings'].socket = 'jnt_offset'
+        wizard.replacements[0].selected = True
+        bpy.ops.object.arsenal_attachment_wizard(action='ADD_EFFECT')
+        wizard.effects[0].value = -7
+        self.assertEqual(bpy.ops.object.arsenal_attachment_wizard(action='FINISH'), {'FINISHED'})
+        self.assertFalse(self.cfg.keep_upgrades)
+        stock = self.cfg.attachments[-1]
+        self.assertEqual(stock.text_name, 'Folding Stock')
+        self.assertTrue(stock.technician_only)
+        self.assertEqual(stock.hide_default_mesh, refs.token(part['settings']))
+        linked = list(upgrade_editor.linked_upgrades(self.cfg, stock))
+        self.assertEqual(len(linked), 1)
+        upgrade = linked[0][1]
+        self.assertEqual(upgrade.effects[0].value, -7)
+        self.assertFalse(upgrade.separate_item)
+        records = weapon_cfg.collect_attachments(self.cfg, [(wizard.mesh_object, ())])
+        self.assertEqual(records[-1]['kind'], 'stock')
+        for record in records:
+            record['sid'] = f'GunTest_Attach{record["name"]}'
+        self.info['attachments'] = records
+        text = '\n'.join(weapon_upgrades.files(self.info).values())
+        self.assertIn('[0] = GunTest_AttachFoldingStock', text)
+        self.assertIn('ValueMin = -7.0%', text)
+        self.assertNotIn(refs.token(stock), text)
+
+    def test_quick_create_cancel_and_validation_do_not_activate_or_modify_the_tree(self):
+        wizard = self.wizard()
+        wizard.socket = 'invalid socket'
+        before = (len(self.cfg.attachments), len(self.cfg.upgrades), self.cfg.keep_upgrades)
+        with self.assertRaisesRegex(RuntimeError, 'socket'):
+            upgrade_editor.finish_wizard(self.cfg)
+        self.assertEqual((len(self.cfg.attachments), len(self.cfg.upgrades), self.cfg.keep_upgrades), before)
+        bpy.ops.object.arsenal_attachment_wizard(action='CANCEL')
+        self.assertFalse(self.cfg.wizard_open)
+        self.assertEqual((len(self.cfg.attachments), len(self.cfg.upgrades), self.cfg.keep_upgrades), before)
+
+    def test_quick_create_preserves_saved_custom_tree_and_rolls_back_failed_image_assignment(self):
+        existing = self.custom()[0]
+        existing.text_name, existing.base_cost = 'Keep this', 4321
+        self.cfg.keep_upgrades = True
+        wizard = self.wizard()
+        before = (len(self.cfg.attachments), len(self.cfg.upgrades), self.cfg.upgrade_template)
+        from stalker2_arsenal import inventory_images
+        with patch.object(inventory_images, 'assign_image', side_effect=RuntimeError('Cannot pack image')):
+            with self.assertRaisesRegex(RuntimeError, 'Cannot pack'):
+                upgrade_editor.finish_wizard(self.cfg)
+        self.assertEqual((len(self.cfg.attachments), len(self.cfg.upgrades), self.cfg.upgrade_template), before)
+        self.assertTrue(self.cfg.keep_upgrades)
+        upgrade_editor.finish_wizard(self.cfg)
+        self.assertEqual(self.cfg.upgrades[0].text_name, 'Keep this')
+        self.assertEqual(self.cfg.upgrades[0].base_cost, 4321)
+        self.assertEqual(len(self.cfg.upgrades), before[1] + 1)
+        self.assertFalse(self.cfg.keep_upgrades)
+
+    def test_separate_and_default_creation_do_not_clone_the_upgrade_tree(self):
+        for mode in ('ITEM', 'DEFAULT'):
+            with self.subTest(mode=mode):
+                wizard = self.wizard(name='Laser', category='laser', installation=mode)
+                item = upgrade_editor.finish_wizard(self.cfg)
+                self.assertEqual(item.kind, 'laser')
+                self.assertEqual(item.preinstalled, mode == 'DEFAULT')
+                self.assertFalse(item.technician_only)
+                refs.validate_donor(item, item.template_sid)
+                self.assertTrue(self.cfg.keep_upgrades)
+                self.assertFalse(self.cfg.upgrades)
+        self.assertNotEqual(self.cfg.attachments[0].name, self.cfg.attachments[1].name)
+
+    def test_default_part_finishes_after_mesh_selection_and_ignores_skipped_wizard_data(self):
+        wizard = self.wizard(name='Standard Stock', installation='DEFAULT')
+        bpy.ops.object.arsenal_attachment_wizard(action='NEXT')
+        self.assertEqual(wizard.step, 1)
+        wizard.effects.add()
+        choice = wizard.replacements.add()
+        choice.value, choice.selected = 'removed_part', True
+        image = bpy.data.images.new('Unused wizard image', width=3, height=5)
+        wizard.inventory_image, wizard.upgrade_image = image, image
+        wizard.description = 'Unused default-part description'
+
+        class Layout:
+            def __init__(self):
+                self.buttons, self.labels = [], []
+
+            def label(self, **kwargs):
+                self.labels.append(kwargs.get('text', ''))
+
+            def operator(self, name, **kwargs):
+                props = SimpleNamespace()
+                self.buttons.append((kwargs.get('text'), props))
+                return props
+
+            def __getattr__(self, name):
+                return lambda *args, **kwargs: self
+
+        layout = Layout()
+        wizard.step = 4
+        upgrade_editor.draw_wizard(layout, bpy.context)
+        self.assertEqual(wizard.step, 4)
+        self.assertTrue(any('2/2: Select Mesh' in label for label in layout.labels))
+        create = next(props for text, props in layout.buttons if text == 'Create')
+        self.assertEqual(create.action, 'FINISH')
+        bpy.ops.object.arsenal_attachment_wizard(action='BACK')
+        self.assertEqual(wizard.step, 0)
+        bpy.ops.object.arsenal_attachment_wizard(action='NEXT')
+        self.assertEqual(wizard.step, 1)
+        self.assertEqual(bpy.ops.object.arsenal_attachment_wizard(action=create.action), {'FINISHED'})
+        item = self.cfg.attachments[0]
+        self.assertTrue(item.preinstalled)
+        self.assertFalse(self.cfg.upgrades)
+        self.assertTrue(self.cfg.keep_upgrades)
+        self.assertEqual((item.hide_default_mesh, item.text_description), ('', ''))
+        self.assertIsNone(item.inventory_image)
+        self.assertIsNone(item.upgrade_image)
+
+    def test_wizard_prefers_existing_root_socket_and_rejects_bone_names_before_creation(self):
+        for name in ('SocketOffset', 'jnt_offsetSocket'):
+            self.scene.arsenal_sockets.entries.add().socket_name = name
+        wizard = self.wizard()
+        self.assertEqual(wizard.socket, 'jnt_offsetSocket')
+        wizard.socket = 'jnt_offset'
+        with self.assertRaisesRegex(RuntimeError, 'Choose "jnt_offsetSocket"'):
+            upgrade_editor.validate_wizard(self.cfg, 1)
+        self.assertFalse(self.cfg.attachments)
+        self.assertTrue(self.cfg.keep_upgrades)
+        self.scene.arsenal_sockets.entries.remove(1)
+        upgrade_editor.wizard_category_changed(wizard, bpy.context)
+        self.assertEqual(wizard.socket, 'SocketOffset')
+
+    def test_inline_effect_buttons_edit_the_linked_upgrade_not_the_unrelated_active_one(self):
+        upgrades = self.custom()
+        self.cfg.active_upgrade = 0
+        first_count, target_count = len(upgrades[0].effects), len(upgrades[1].effects)
+        result = bpy.ops.object.arsenal_cfg_upgrade_edit(action='ADD_EFFECT', upgrade_index=1)
+        self.assertEqual(result, {'FINISHED'})
+        self.assertEqual(len(upgrades[0].effects), first_count)
+        self.assertEqual(len(upgrades[1].effects), target_count + 1)
+        effect = upgrades[1].effects[-1]
+        effect.custom = False
+        effect.value = -12
+        self.assertTrue(effect.custom)
+        effect.custom = False
+        effect.show_effect = False
+        self.assertTrue(effect.custom)
+
+    def test_editor_discloses_visual_and_technical_fields_only_on_request(self):
+        self.attachment('FoldingStock', 'stock', 'PPWF_Stock')
+        self.cfg.attachments[0].kind = 'laser'
+
+        class Layout:
+            def __init__(self):
+                self.fields, self.buttons = [], []
+
+            def prop(self, owner, name, **kwargs):
+                self.fields.append(name)
+
+            def operator(self, name, **kwargs):
+                self.buttons.append(name)
+                return SimpleNamespace()
+
+            def __getattr__(self, name):
+                return lambda *args, **kwargs: self
+
+        layout = Layout()
+        upgrade_editor.draw(layout, bpy.context)
+        self.assertIn('text_name', layout.fields)
+        self.assertNotIn('mesh_object', layout.fields)
+        self.assertNotIn('template_sid', layout.fields)
+        self.cfg.editor_visual = True
+        layout = Layout()
+        upgrade_editor.draw(layout, bpy.context)
+        self.assertIn('mesh_object', layout.fields)
+        self.assertNotIn('template_sid', layout.fields)
+        self.cfg.advanced_editing = self.cfg.editor_advanced = True
+        layout = Layout()
+        upgrade_editor.draw(layout, bpy.context)
+        self.assertIn('template_sid', layout.fields)
+        self.assertIn('localization_sid', layout.fields)
+        item = self.cfg.attachments[0]
+        item.text_name, item.text_description = 'Saved name', 'Saved description'
+        for existing, preinstalled in ((True, False), (False, True), (True, True), (False, False)):
+            with self.subTest(existing=existing, preinstalled=preinstalled):
+                item.use_existing, item.preinstalled = existing, preinstalled
+                layout = Layout()
+                upgrade_editor.draw(layout, bpy.context)
+                for field in ('text_language', 'text_name', 'text_description', 'localization_sid'):
+                    self.assertEqual(field in layout.fields, not (existing or preinstalled))
+                self.assertEqual((item.text_name, item.text_description), ('Saved name', 'Saved description'))
+        self.cfg.editor_tab = 'ECONOMY'
+        layout = Layout()
+        upgrade_editor.draw(layout, bpy.context)
+        self.assertNotIn('mesh_object', layout.fields)
+        self.assertNotIn('text_name', layout.fields)
+        self.assertTrue(weapon_cfg.ARSENAL_PT_CfgTraders.poll(bpy.context))
+        self.cfg.editor_tab = 'ATTACHMENTS'
+        self.assertFalse(weapon_cfg.ARSENAL_PT_CfgTraders.poll(bpy.context))
+
+    def test_wizard_navigation_and_late_failure_leave_an_unedited_weapon_unchanged(self):
+        wizard = self.wizard()
+        for step in range(4):
+            self.assertEqual(wizard.step, step)
+            self.assertEqual(bpy.ops.object.arsenal_attachment_wizard(action='NEXT'), {'FINISHED'})
+            self.assertFalse(self.cfg.attachments)
+            self.assertTrue(self.cfg.keep_upgrades)
+        self.assertEqual(wizard.step, 4)
+        with patch.object(upgrade_editor, 'add_linked_upgrade', wraps=upgrade_editor.add_linked_upgrade) as add:
+            original = add._mock_wraps
+            def fail(cfg, item):
+                original(cfg, item)
+                raise RuntimeError('Creation failed after seeding')
+            add.side_effect = fail
+            with self.assertRaisesRegex(RuntimeError, 'after seeding'):
+                upgrade_editor.finish_wizard(self.cfg)
+        self.assertTrue(self.cfg.keep_upgrades)
+        self.assertFalse(self.cfg.attachments)
+        self.assertFalse(self.cfg.upgrades)
+        self.assertEqual(self.cfg.upgrade_template, '')
+        self.assertEqual(bpy.ops.object.arsenal_attachment_wizard(action='BACK'), {'FINISHED'})
+        self.assertEqual(wizard.step, 3)
+
+    def test_existing_full_sid_links_are_reused_and_multiple_installations_are_not_silently_overwritten(self):
+        upgrades = self.custom()
+        part = self.attachment('FoldingStock', 'stock', 'PPWF_Stock')['settings']
+        upgrades[0].attachments = 'GunOldProjectName_AttachFoldingStock'
+        upgrades[0].base_cost = 2468
+        self.assertEqual([index for index, _item in upgrade_editor.linked_upgrades(self.cfg, part)], [0])
+        before = len(upgrades)
+        reused = upgrade_editor.add_linked_upgrade(self.cfg, part)
+        self.assertEqual(reused, upgrades[0])
+        self.assertEqual(reused.base_cost, 2468)
+        self.assertEqual(len(upgrades), before)
+        resolved = refs.attachment_refs(self.info, upgrades[0].attachments, 'Installation')
+        self.assertEqual(resolved, ['GunTest_AttachFoldingStock'])
+        external = refs.attachment_refs(self.info, upgrades[0].attachments, 'Installation', allow_external=True)
+        self.assertEqual(external, ['GunOldProjectName_AttachFoldingStock'])
+        upgrades[1].attachments = refs.token(part)
+        with self.assertRaisesRegex(RuntimeError, 'multiple upgrades'):
+            upgrade_editor.add_linked_upgrade(self.cfg, part)
+        self.assertEqual(len(upgrades), before)
+        self.assertEqual([index for index, _item in upgrade_editor.linked_upgrades(self.cfg, part)], [0, 1])
+
+    def test_attachment_installations_are_hidden_from_the_upgrade_list_even_without_the_legacy_mesh_flag(self):
+        upgrades = self.custom()
+        part = self.attachment('LaserPreview', 'laser', 'EN_Laser_1')['settings']
+        part.use_existing, part.existing_sid = True, 'EN_Laser_1'
+        upgrades[0].attachments, upgrades[0].has_mesh = 'EN_Laser_1', False
+        upgrades[1].attachments = refs.token(part)
+        state = SimpleNamespace(filter_name='', use_filter_invert=False, bitflag_filter_item=1)
+        flags, _order = upgrade_editor.ARSENAL_UL_EditorItems.filter_items(
+            state, bpy.context, self.cfg, 'upgrades')
+        self.assertEqual(flags[:3], [0, 0, 1])
+        state.filter_name, state.use_filter_invert = 'not a matching name', True
+        flags, _order = upgrade_editor.ARSENAL_UL_EditorItems.filter_items(
+            state, bpy.context, self.cfg, 'upgrades')
+        self.assertEqual(flags[:3], [0, 0, 1])
+        self.cfg.active_upgrade = 0
+        labels = []
+        with patch.object(upgrade_editor, 'draw_item_list'), patch.object(upgrade_editor, 'section', return_value=None):
+            upgrade_editor.draw_upgrade(SimpleNamespace(
+                label=lambda **kwargs: labels.append(kwargs.get('text', '')),
+                operator=lambda *args, **kwargs: SimpleNamespace()), bpy.context)
+        self.assertEqual(self.cfg.active_upgrade, 0)
+        self.assertTrue(any('Select an upgrade' in label for label in labels))
+        self.assertEqual(len(upgrades), len(weapon_upgrades.DEFAULTS['templates'][self.cfg.setup_template]))
+
+    def test_selecting_an_installation_opens_its_attachment_and_reordering_skips_hidden_installations(self):
+        upgrades = self.custom()
+        upgrades[0].attachments = ''
+        part = self.attachment('LaserPreview', 'laser', 'EN_Laser_1')['settings']
+        upgrades[1].attachments = refs.token(part)
+        self.cfg.active_upgrade = 0
+        bpy.ops.object.arsenal_upgrade_editor(action='SELECT', index=1)
+        self.assertEqual((self.cfg.editor_tab, self.cfg.active_attachment, self.cfg.active_upgrade),
+                         ('ATTACHMENTS', 0, 1))
+        first, third = upgrades[0].name, upgrades[2].name
+        self.cfg.active_upgrade = 2
+        bpy.ops.object.arsenal_upgrade_editor(action='UPGRADE_UP')
+        self.assertEqual(upgrades[0].name, third)
+        self.assertEqual(upgrades[1].name, first)
+        self.assertEqual(list(upgrade_editor.linked_upgrades(self.cfg, part))[0][0], 2)
+
+    def test_attachment_editor_keeps_all_installation_controls_and_targets_the_selected_duplicate(self):
+        upgrades = self.custom()
+        part = self.attachment('CustomLaser', 'laser', 'EN_Laser_1')['settings']
+        upgrades[0].attachments = upgrades[1].attachments = refs.token(part)
+        self.cfg.active_upgrade = 1
+        self.cfg.editor_visual = self.cfg.editor_images = self.cfg.editor_gameplay = True
+        self.cfg.editor_requirements = self.cfg.editor_tree = True
+        self.cfg.editor_advanced = self.cfg.advanced_editing = True
+
+        class Layout:
+            def __init__(self):
+                self.fields, self.buttons, self.labels = [], [], []
+
+            def prop(self, owner, name, **kwargs):
+                self.fields.append((owner, name))
+
+            def label(self, **kwargs):
+                self.labels.append(kwargs.get('text', ''))
+
+            def operator(self, name, **kwargs):
+                props = SimpleNamespace()
+                self.buttons.append((name, props))
+                return props
+
+            def __getattr__(self, name):
+                return lambda *args, **kwargs: self
+
+        layout = Layout()
+        upgrade_editor.draw_attachment(layout, bpy.context)
+        for field in ('base_cost', 'integral_silencer', 'target_part', 'horizontal',
+                      'vertical', 'name', 'keep_restrictions', 'connection_lines'):
+            self.assertIn((upgrades[1], field), layout.fields)
+        self.assertTrue(any('Multiple upgrades' in text for text in layout.labels))
+        for name, props in layout.buttons:
+            if name == 'object.arsenal_cfg_upgrade_edit' or (
+                    name == 'arsenal.inventory_image_file' and props.attachment_index == -1):
+                self.assertEqual(props.upgrade_index, 1)
+        self.assertEqual(len(upgrades), len(weapon_upgrades.DEFAULTS['templates'][self.cfg.setup_template]))
+
+    def test_removed_parts_and_empty_mesh_installations_have_visible_cleanup_controls(self):
+        upgrades = self.custom()
+        upgrades[0].has_mesh, upgrades[0].attachments = True, ''
+        upgrades[1].attachments = 'GunOld_AttachRemovedStock'
+        self.assertEqual(upgrade_editor.unlinked_upgrade_indices(self.cfg), {0, 1})
+        state = SimpleNamespace(filter_name='never matches', use_filter_invert=True, bitflag_filter_item=1)
+        flags, _order = upgrade_editor.ARSENAL_UL_EditorItems.filter_items(
+            state, bpy.context, self.cfg, 'upgrades')
+        self.assertEqual(flags[:3], [0, 0, 1])
+
+        class Layout:
+            def __init__(self):
+                self.labels, self.buttons = [], []
+
+            def label(self, **kwargs):
+                self.labels.append(kwargs.get('text', ''))
+
+            def operator(self, name, **kwargs):
+                props = SimpleNamespace()
+                self.buttons.append((name, props))
+                return props
+
+            def __getattr__(self, name):
+                return lambda *args, **kwargs: self
+
+        layout = Layout()
+        upgrade_editor.draw_unlinked_upgrades(layout, bpy.context)
+        self.assertIn('Unlinked Attachment Upgrades', layout.labels)
+        repair = [props for name, props in layout.buttons if name == 'object.arsenal_cfg_references']
+        remove = [props for name, props in layout.buttons if name == 'object.arsenal_cfg_upgrade_edit']
+        self.assertEqual([props.upgrade_index for props in repair], [0, 1])
+        self.assertTrue(all(props.replace_links and props.attachment_index == -1 for props in repair))
+        self.assertEqual([props.upgrade_index for props in remove], [0, 1])
+        self.assertTrue(all(props.action == 'REMOVE' and props.confirm_removal for props in remove))
+        self.assertEqual(upgrades[1].attachments, 'GunOld_AttachRemovedStock')
+
+    def test_reassigning_an_orphan_replaces_stale_links_without_changing_effects_or_cost(self):
+        upgrade = self.custom()[0]
+        upgrade.attachments, upgrade.has_mesh = 'GunOld_AttachFullStock', True
+        upgrade.base_cost = 2468
+        effects = [effect.prototype for effect in upgrade.effects]
+        part = self.attachment('SolidStock', 'stock', 'PPWF_Stock')['settings']
+        with self.assertRaisesRegex(RuntimeError, 'Choose at least one attachment'):
+            bpy.ops.object.arsenal_cfg_references(
+                upgrade_index=0, attachment_index=-1, field='attachments',
+                replace_links=True, choices=[], external='')
+        self.assertEqual(upgrade.attachments, 'GunOld_AttachFullStock')
+        choices = self.cfg.attachment_wizard.replacements
+        properties = SimpleNamespace(
+            upgrade_index=0, attachment_index=-1, field='attachments', replace_links=True,
+            choices=choices, external='GunOld_AttachFullStock', owner=lambda cfg: upgrade)
+        context = SimpleNamespace(scene=self.scene, window_manager=SimpleNamespace(
+            invoke_props_dialog=lambda operator, **kwargs: {'RUNNING_MODAL'}))
+        self.assertEqual(weapon_cfg.ARSENAL_OT_CfgReferences.invoke(properties, context, None), {'RUNNING_MODAL'})
+        self.assertEqual(properties.external, '')
+        self.assertFalse(choices[0].selected)
+        self.assertEqual(upgrade.attachments, 'GunOld_AttachFullStock')
+        choices[0].selected = True
+        self.cfg.editor_tab = 'UPGRADES'
+        self.assertEqual(weapon_cfg.ARSENAL_OT_CfgReferences.execute(properties, bpy.context), {'FINISHED'})
+        self.assertEqual(upgrade.attachments, refs.token(part))
+        self.assertEqual(upgrade.base_cost, 2468)
+        self.assertEqual([effect.prototype for effect in upgrade.effects], effects)
+        self.assertEqual((self.cfg.editor_tab, self.cfg.active_attachment), ('ATTACHMENTS', 0))
+        self.assertNotIn(0, upgrade_editor.unlinked_upgrade_indices(self.cfg))
+        self.assertEqual(refs.attachment_refs(self.info, upgrade.attachments, 'Installation'),
+                         ['GunTest_AttachSolidStock'])
+
+    def test_removing_a_part_clears_legacy_links_but_keeps_its_installation_available_for_review(self):
+        upgrade = self.custom()[0]
+        self.attachment('FullStock', 'stock', 'PPWF_Stock')
+        upgrade.attachments, upgrade.has_mesh = 'GunOld_AttachFullStock', False
+        external = self.cfg.upgrades[1]
+        external.attachments, external.allow_external = 'GunOld_AttachFullStock', True
+        external.replace_default_mesh = 'GunOlder_AttachFullStock'
+        buttcap = self.attachment('Buttcap', 'stock', 'PPWF_Stock')['settings']
+        buttcap.hide_default_mesh = 'GunOldest_AttachFullStock'
+        upgrade.base_cost = 2468
+        effects = [effect.prototype for effect in upgrade.effects]
+        self.assertEqual(bpy.ops.object.arsenal_cfg_attachment_edit(remove=True), {'FINISHED'})
+        self.assertEqual(len(self.cfg.attachments), 1)
+        self.assertEqual(buttcap.hide_default_mesh, '')
+        self.assertEqual(upgrade.attachments, '')
+        self.assertEqual(external.attachments, 'GunOld_AttachFullStock')
+        self.assertEqual(external.replace_default_mesh, '')
+        self.assertEqual(upgrade.base_cost, 2468)
+        self.assertEqual([effect.prototype for effect in upgrade.effects], effects)
+        self.assertIn(0, upgrade_editor.unlinked_upgrade_indices(self.cfg))
+
+    def test_upgrades_tab_can_draw_read_only_and_create_meshless_upgrades_from_base_or_empty_trees(self):
+        class ReadOnly:
+            def __init__(self, value):
+                object.__setattr__(self, 'value', value)
+
+            def __getattr__(self, name):
+                return getattr(self.value, name)
+
+            def __setattr__(self, name, value):
+                raise AssertionError('Drawing must not write scene properties: ' + name)
+
+        class Layout:
+            def __init__(self):
+                self.buttons = []
+
+            def operator(self, name, **kwargs):
+                props = SimpleNamespace()
+                self.buttons.append((name, kwargs.get('text'), props))
+                return props
+
+            def __getattr__(self, name):
+                return lambda *args, **kwargs: self
+
+        for mode in ('base', 'saved-base', 'empty', 'attachment-selected', 'mesh-only'):
+            with self.subTest(mode=mode):
+                self.cfg.keep_upgrades = True
+                self.cfg.upgrades.clear()
+                self.cfg.upgrade_template = ''
+                if mode != 'base':
+                    self.custom()
+                    if mode == 'empty':
+                        self.cfg.upgrades.clear()
+                    elif mode == 'saved-base':
+                        self.cfg.upgrades[0].base_cost = 9876
+                        self.cfg.keep_upgrades = True
+                    else:
+                        self.cfg.active_upgrade = 0
+                        if mode == 'mesh-only':
+                            for item in self.cfg.upgrades:
+                                item.has_mesh = True
+                        self.assertIn(0, upgrade_editor.attachment_upgrade_indices(self.cfg))
+                before = [(item.name, item.template_sid, item.base_cost, item.attachments, item.has_mesh)
+                          for item in self.cfg.upgrades]
+                layout = Layout()
+                context = SimpleNamespace(scene=SimpleNamespace(arsenal_cfg=ReadOnly(self.cfg)))
+                upgrade_editor.draw_upgrade(layout, context)
+                button = next(props for name, text, props in layout.buttons if text == 'New Upgrade')
+                self.assertEqual(bpy.ops.object.arsenal_cfg_upgrade_edit(action=button.action), {'FINISHED'})
+                item = self.cfg.upgrades[self.cfg.active_upgrade]
+                self.assertFalse(item.has_mesh)
+                self.assertEqual(item.attachments, '')
+                self.assertNotIn(self.cfg.active_upgrade, upgrade_editor.attachment_upgrade_indices(self.cfg))
+                self.assertFalse(self.cfg.keep_upgrades)
+                self.assertGreater(len(self.cfg.upgrades), len(before))
+                self.assertEqual(
+                    [(item.name, item.template_sid, item.base_cost, item.attachments, item.has_mesh)
+                     for item in self.cfg.upgrades[:len(before)]], before)
+                item.text_name, item.base_cost = 'Recoil tuning', 1234
+                bpy.ops.object.arsenal_cfg_upgrade_edit(action='ADD_EFFECT')
+                item.effects[0].effect_type, item.effects[0].value = 'Recoil', -5
+                text = '\n'.join(weapon_upgrades.files(self.info).values())
+                self.assertIn('BaseCost = 1234.0', text)
+                self.assertIn('ValueMin = -5.0%', text)
+
+    def test_new_upgrade_without_donors_reports_error_without_activating_an_empty_tree(self):
+        self.cfg.setup_template = next(key for key, preset in PRESETS.items() if not preset['upgrades'])
+        with self.assertRaisesRegex(RuntimeError, 'no technician upgrade donors'):
+            bpy.ops.object.arsenal_cfg_upgrade_edit(action='ADD')
+        self.assertTrue(self.cfg.keep_upgrades)
+        self.assertFalse(self.cfg.upgrades)
+        self.assertEqual(self.cfg.upgrade_template, '')
+
+    def test_integral_barrel_behaviour_fix_uses_real_silencer_without_moving_the_part(self):
+        self.cfg.setup_template = 'TemplateSMG'
+        self.wizard(name='SD Barrel', category='barrel')
+        part = upgrade_editor.finish_wizard(self.cfg)
+        index, upgrade = list(upgrade_editor.linked_upgrades(self.cfg, part))[0]
+        upgrade.integral_silencer = True
+        upgrade.base_cost = 2468
+        part.hide_default_mesh = ''
+        before = (part.mesh_object, part.socket, part.name)
+
+        def records():
+            attachments = weapon_cfg.collect_attachments(self.cfg, [(part.mesh_object, ())])
+            attachments[0]['sid'] = 'GunTest_AttachSDBarrel'
+            self.info['attachments'] = attachments
+            return attachments
+
+        records()
+        with self.assertRaisesRegex(RuntimeError, 'real silencer behaviour donor'):
+            weapon_upgrades.collect(self.info)
+        button = SimpleNamespace()
+        layout = SimpleNamespace(label=lambda **kwargs: None, prop=lambda *args: None,
+                                 operator=lambda *args, **kwargs: button)
+        with patch.object(upgrade_editor, 'section', side_effect=lambda layout, cfg, key, title: (
+                layout if key == 'gameplay' else None)), patch.object(upgrade_editor, 'draw_effects'):
+            upgrade_editor.draw_attachment(layout, bpy.context)
+        self.assertEqual(button.action, 'SILENCER')
+        self.assertEqual(button.index, index)
+        self.assertEqual(bpy.ops.object.arsenal_upgrade_editor(action=button.action, index=button.index), {'FINISHED'})
+        self.assertEqual((part.mesh_object, part.socket, part.name), before)
+        self.assertTrue(part.technician_only)
+        self.assertEqual(part.kind, 'silencer')
+        self.assertEqual(records()[0]['template'], 'EN_Silen_2')
+        self.assertEqual(upgrade.base_cost, 2468)
+        self.assertIn('IsSilencer = true', '\n'.join(weapon_upgrades.files(self.info).values()))
+
+
+class TechnicianDefaultsTests(unittest.TestCase):
+    def test_native_inheritance_wildcards_and_disabled_overrides_are_retained(self):
+        with patch.object(sys, 'path', [str(Path(__file__).parent), *sys.path]):
+            from build_upgrade_defaults import technician_availability
+
+        text = """empty : struct.begin
+   NPCType = ENPCType::None
+struct.end
+Base : struct.begin {refkey=[0]}
+   NPCType = ENPCType::Technician
+   Upgrades : struct.begin
+      [*] : struct.begin
+         UpgradePrototypeSID = DonorUpgrade
+         Enabled = true
+      struct.end
+      [*] : struct.begin
+         UpgradePrototypeSID = OtherUpgrade
+         Enabled = true
+      struct.end
+      [0] : struct.begin
+         UpgradePrototypeSID = ExplicitUpgrade
+         Enabled = true
+      struct.end
+   struct.end
+struct.end
+Child : struct.begin {refkey=Base}
+   Upgrades : struct.begin
+      [1] : struct.begin
+         Enabled = false
+      struct.end
+   struct.end
+struct.end
+Grandchild : struct.begin {refkey=[Child]}
+struct.end
+Trader : struct.begin {refkey=Base}
+   NPCType = ENPCType::Trader
+struct.end
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'NPCPrototypes.cfg'
+            path.write_text(text)
+            availability = technician_availability(path, {'DonorUpgrade', 'OtherUpgrade'})
+        self.assertEqual(availability['DonorUpgrade'], {'Base': True, 'Child': False, 'Grandchild': False})
+        self.assertEqual(availability['OtherUpgrade'], {'Base': True, 'Child': True, 'Grandchild': True})
 
 
 if __name__ == '__main__':

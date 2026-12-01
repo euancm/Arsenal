@@ -65,6 +65,80 @@ class LocalizationText(Properties):
         return True
 
 
+class InspectImportTests(unittest.TestCase):
+    def manifest(self):
+        root = '/TestMod/_STALKER2/Animations'
+        folders = {'player': root + '/Player/AnimSequences/ar/test/Unique',
+                   'weapon': root + '/Weapons/ar/test/AnimSequences/fp/Unique'}
+        stems = {'player': 'fp_test_inspect', 'weapon': 'test_fp_inspect'}
+        return {'game_root': '/TestMod', 'weapon': 'test',
+                'animations': {kind: [folder[len('/TestMod/'):] + '/AS_' + stems[kind] + '.fbx']
+                               for kind, folder in folders.items()},
+                'inspect': {kind: {'sequence': folder + '/AS_' + stems[kind],
+                                   'montage': folder + '/MG_' + stems[kind]}
+                            for kind, folder in folders.items()}}
+
+    def test_inspect_validates_both_exported_sequences_and_framework_paths(self):
+        manifest = self.manifest()
+        self.assertEqual(runtime.validate_inspect(manifest), manifest['inspect'])
+        for field in ('sequence', 'montage'):
+            invalid = copy.deepcopy(manifest)
+            invalid['inspect']['player'][field] = '/Game/Untouched'
+            with self.assertRaisesRegex(RuntimeError, 'mod-owned'):
+                runtime.validate_inspect(invalid)
+        manifest['animations']['weapon'] = []
+        with self.assertRaisesRegex(RuntimeError, 'not in this animation export'):
+            runtime.validate_inspect(manifest)
+        manifest = self.manifest()
+        manifest['inspect']['player']['montage'] = '/TestMod/Wrong/MG_fp_test_inspect'
+        with self.assertRaisesRegex(RuntimeError, 'Framework player'):
+            runtime.validate_inspect(manifest)
+        del manifest['inspect']['weapon']
+        with self.assertRaisesRegex(RuntimeError, 'pair'):
+            runtime.validate_inspect(manifest)
+
+    def test_inspect_does_not_replace_authored_or_unloadable_montages(self):
+        importer = runtime.Importer.__new__(runtime.Importer)
+        importer.manifest = self.manifest()
+        importer.setup_module = Mock()
+        importer.tools = Mock()
+        sequence = Properties(length=1, skeleton='mod skeleton')
+        existing = Properties()
+        importer.library = SimpleNamespace(
+            does_asset_exist=Mock(return_value=True), get_metadata_tag=Mock(return_value=''),
+            load_asset=Mock(side_effect=lambda path: sequence if '/AS_' in path else existing))
+        with patch.object(runtime, 'unreal', SimpleNamespace(AnimSequence=Properties, AnimMontage=Properties)):
+            with self.assertRaisesRegex(RuntimeError, 'not Arsenal-generated'):
+                importer.create_inspect_montages()
+            importer.library.load_asset.side_effect = lambda path: sequence if '/AS_' in path else None
+            with self.assertRaisesRegex(RuntimeError, 'Cannot load the existing'):
+                importer.create_inspect_montages()
+        importer.tools.create_asset.assert_not_called()
+
+    def test_inspect_rejects_bad_native_montage_readback(self):
+        sequence = Properties(length=4, skeleton='mod skeleton')
+        montage = Properties(length=4, skeleton='mod skeleton', path='/TestMod/MG_inspect')
+        montage.get_first_anim_reference = lambda: sequence
+        slots = Mock(return_value=['MainActionSlot'])
+        notifies = Mock(return_value=[])
+        native = SimpleNamespace(AnimationLibrary=SimpleNamespace(
+            get_montage_slot_names=slots, get_animation_notify_events=notifies))
+        with patch.object(runtime, 'unreal', native):
+            runtime.Importer.check_inspect_montage(montage, sequence, 'MainActionSlot')
+            for value in (3, 5):
+                montage.values['length'] = value
+                with self.assertRaisesRegex(RuntimeError, 'length'):
+                    runtime.Importer.check_inspect_montage(montage, sequence, 'MainActionSlot')
+            montage.values['length'] = 4
+            slots.return_value = ['DefaultSlot']
+            with self.assertRaisesRegex(RuntimeError, 'slot'):
+                runtime.Importer.check_inspect_montage(montage, sequence, 'MainActionSlot')
+            slots.return_value = ['MainActionSlot']
+            notifies.return_value = ['unsafe donor notify']
+            with self.assertRaisesRegex(RuntimeError, 'notifies'):
+                runtime.Importer.check_inspect_montage(montage, sequence, 'MainActionSlot')
+
+
 class UIImportTests(unittest.TestCase):
     def importer(self):
         importer = runtime.Importer.__new__(runtime.Importer)
@@ -298,7 +372,171 @@ class ReticleImportTests(unittest.TestCase):
         self.editing.set_material_instance_parent.assert_not_called()
 
 
+class FrameworkDependencyTests(unittest.TestCase):
+    def make(self, root):
+        project = root / 'Project'
+        content = project / 'Mods' / 'TestMod' / 'Content'
+        content.mkdir(parents=True)
+        descriptor = content.parent / 'TestMod.uplugin'
+        original = {'Mod': True, 'Description': 'Keep me', 'Plugins': [
+            {'Name': 'Unrelated', 'Enabled': True},
+            {'Name': 'PP_weapon_framework', 'Enabled': False, 'CustomField': 3}]}
+        descriptor.write_text(json.dumps(original))
+        framework = project / 'Mods' / 'FrameworkFolder'
+        framework.mkdir()
+        (framework / 'PP_weapon_framework.uplugin').write_text('{}')
+        cfg = framework / 'Content' / 'GameLite' / 'ModGameData' / 'PP_weapon_framework' / 'ItemPrototypes.cfg'
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text('PPWF_Stock : struct.begin\nstruct.end\n')
+        importer = runtime.Importer.__new__(runtime.Importer)
+        importer.manifest = {
+            'game_root': '/TestMod', 'required_plugins': ['PP_weapon_framework'],
+            'attachments': [{'sid': 'GunTest_Stock', 'kind': 'stock', 'permanent': True,
+                             'framework_template': 'PPWF_Stock'}]}
+        importer.mod_content_folder = Mock(return_value=str(content))
+        api = SimpleNamespace(Paths=SimpleNamespace(project_dir=lambda: str(project)))
+        return importer, api, descriptor, cfg, original
+
+    def test_dependency_enables_cooking_preserves_other_settings_and_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            importer, api, descriptor, cfg, original = self.make(Path(folder))
+            framework_before = cfg.read_bytes()
+            with patch.object(runtime, 'unreal', api), patch.object(runtime, 'log'), patch.object(
+                    runtime, 'warn') as warning:
+                importer.configure_required_plugins()
+                result = json.loads(descriptor.read_text())
+                stamp = descriptor.stat().st_mtime_ns
+                importer.configure_required_plugins()
+            self.assertEqual(result['Description'], original['Description'])
+            self.assertEqual(result['Plugins'][0], original['Plugins'][0])
+            self.assertEqual(result['Plugins'][1], {
+                'Name': 'PP_weapon_framework', 'Enabled': True, 'Activate': True, 'CustomField': 3})
+            self.assertEqual(descriptor.stat().st_mtime_ns, stamp)
+            self.assertEqual(cfg.read_bytes(), framework_before)
+            self.assertIn('Do not publish this descriptor', warning.call_args.args[0])
+            self.assertIn('prepare_release.py', warning.call_args.args[0])
+
+    def test_existing_enabled_dependency_with_wrong_case_is_canonicalized(self):
+        with tempfile.TemporaryDirectory() as folder:
+            importer, api, descriptor, _cfg, original = self.make(Path(folder))
+            original['Plugins'][1].update(Name='PP_weapon_Framework', Enabled=True, Activate=True)
+            descriptor.write_text(json.dumps(original))
+            with patch.object(runtime, 'unreal', api), patch.object(runtime, 'log'), patch.object(
+                    runtime, 'warn'):
+                importer.configure_required_plugins()
+            result = json.loads(descriptor.read_text())
+            self.assertEqual(result['Plugins'][1], {
+                'Name': 'PP_weapon_framework', 'Enabled': True, 'Activate': True, 'CustomField': 3})
+            self.assertEqual(len(result['Plugins']), 2)
+
+    def test_missing_or_outdated_framework_stops_before_descriptor_changes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            importer, api, descriptor, cfg, _original = self.make(Path(folder))
+            before = descriptor.read_bytes()
+            with patch.object(runtime, 'unreal', api):
+                cfg.write_text('OldFramework : struct.begin\nstruct.end\n')
+                with self.assertRaisesRegex(RuntimeError, 'PPWF_Stock'):
+                    importer.configure_required_plugins()
+                cfg.unlink()
+                with self.assertRaisesRegex(RuntimeError, 'ItemPrototypes.cfg'):
+                    importer.configure_required_plugins()
+                (cfg.parents[4] / 'PP_weapon_framework.uplugin').unlink()
+                with self.assertRaisesRegex(RuntimeError, 'found 0'):
+                    importer.configure_required_plugins()
+            self.assertEqual(descriptor.read_bytes(), before)
+
+    def test_inspect_only_requires_current_framework_before_descriptor_changes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            importer, api, descriptor, cfg, _original = self.make(Path(folder))
+            importer.manifest.update(attachments=[], inspect=InspectImportTests().manifest()['inspect'])
+            before = descriptor.read_bytes()
+            with patch.object(runtime, 'unreal', api), patch.object(runtime, 'log'), patch.object(runtime, 'warn'):
+                with self.assertRaisesRegex(RuntimeError, 'missing inspect support'):
+                    importer.configure_required_plugins()
+                self.assertEqual(descriptor.read_bytes(), before)
+                inspect = cfg.parents[3] / 'Inspect'
+                for relative in ('BPC_PPWF_Inspect.uasset', 'Input/IA_PPWF_InspectWeapon.uasset',
+                                 'Input/IMC_PPWF_Inspect.uasset'):
+                    asset = inspect / relative
+                    asset.parent.mkdir(parents=True, exist_ok=True)
+                    asset.touch()
+                importer.configure_required_plugins()
+            self.assertTrue(json.loads(descriptor.read_text())['Plugins'][1]['Enabled'])
+
+    def test_new_dependency_is_added_and_failed_replacement_preserves_the_descriptor(self):
+        with tempfile.TemporaryDirectory() as folder:
+            importer, api, descriptor, _cfg, original = self.make(Path(folder))
+            del original['Plugins'][1]
+            descriptor.write_text(json.dumps(original))
+            before = descriptor.read_bytes()
+            with patch.object(runtime, 'unreal', api), patch.object(runtime, 'log'), patch.object(
+                    runtime, 'warn'):
+                with patch.object(runtime.os, 'replace', side_effect=OSError('read only')):
+                    with self.assertRaisesRegex(OSError, 'read only'):
+                        importer.configure_required_plugins()
+                self.assertEqual(descriptor.read_bytes(), before)
+                self.assertFalse(list(descriptor.parent.glob('*.tmp')))
+                importer.configure_required_plugins()
+            result = json.loads(descriptor.read_text())
+            self.assertEqual(result['Plugins'][-1], {
+                'Name': 'PP_weapon_framework', 'Enabled': True, 'Activate': True})
+
+    def test_native_and_legacy_exports_do_not_touch_plugin_descriptors(self):
+        importer = runtime.Importer.__new__(runtime.Importer)
+        importer.mod_content_folder = Mock(side_effect=AssertionError('Must not look up a plugin'))
+        for manifest in ({}, {'required_plugins': []}):
+            importer.manifest = manifest
+            importer.configure_required_plugins()
+        importer.mod_content_folder.assert_not_called()
+
+    def test_import_installs_a_self_contained_release_command_for_the_current_mod(self):
+        source = (path.parent / 'release_package.py').read_text(encoding='utf-8')
+        with tempfile.TemporaryDirectory() as folder:
+            importer, api, descriptor, _cfg, _original = self.make(Path(folder))
+            project = Path(api.Paths.project_dir())
+            python = project.parent / 'Engine' / 'Binaries' / 'ThirdParty' / 'Python3' / 'Win64' / 'python.exe'
+            python.parent.mkdir(parents=True)
+            python.touch()
+            before = descriptor.read_bytes()
+            with patch.object(runtime, 'unreal', api), patch.object(runtime, 'log'), patch.object(
+                    runtime, 'RELEASE_SOURCE', source):
+                importer.install_release_command()
+            command = descriptor.parent / 'Arsenal' / 'prepare_release.py'
+            namespace = {'__name__': 'test_generated_release'}
+            exec(compile(command.read_text(), 'release', 'exec'), namespace)
+            self.assertEqual(namespace['CONFIG'], {
+                'project': str(project / 'Stalker2.uproject'), 'descriptor': str(descriptor)})
+            self.assertEqual(descriptor.read_bytes(), before)
+
+
 class GameDataImportTests(unittest.TestCase):
+    def test_embedded_composer_persists_technician_bindings_for_multiple_weapons(self):
+        from .test_weapon_distribution import distribution
+        composer_source = (path.parent / 'distribution_compose.py').read_text(encoding='utf-8')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / 'mod' / 'Content'
+            importer = runtime.Importer.__new__(runtime.Importer)
+            importer.base_dir = str(root / 'export')
+            importer.mod_content_folder = Mock(return_value=str(target))
+            importer.counts = {}
+            with patch.object(runtime, 'DISTRIBUTION_SOURCE', composer_source), patch.object(
+                    runtime, 'DISTRIBUTION_DEFAULTS', distribution.DEFAULTS), patch.object(runtime, 'log'):
+                for weapon in ('First', 'Second', 'Second'):
+                    record = dict(version=1, mod='TestMod', weapon=weapon, sid=f'Gun{weapon}_HG',
+                                  operations=[], technician_upgrades=[{'root': 'Linza', 'upgrades': [
+                                      {'sid': f'Gun{weapon}_Upgrade_Custom', 'enabled': True}]}])
+                    importer.manifest = dict(game_root='/TestMod', weapon=weapon, distribution=record)
+                    importer.copy_game_data()
+            generated = (target / 'GameLite' / 'GameData' / 'NPCPrototypes'
+                         / 'TestMod_ArsenalTechnicianUpgrades.cfg').read_text()
+            self.assertEqual(generated.count('Linza : struct.begin'), 1)
+            for weapon in ('First', 'Second'):
+                self.assertEqual(generated.count(f'Gun{weapon}_Upgrade_Custom'), 1)
+            state = json.loads((target.parent / 'Arsenal' / 'distribution.json').read_text())
+            self.assertEqual(set(state['weapons']), {'First', 'Second'})
+            self.assertEqual(importer.counts['distribution weapons'], 2)
+
     def test_combined_distribution_migrates_existing_files_and_ignores_old_export_snapshots(self):
         from .test_weapon_distribution import distribution, faction, trader
         composer_source = (path.parent / 'distribution_compose.py').read_text(encoding='utf-8')
@@ -1277,7 +1515,8 @@ class SetupRecoveryImportTests(unittest.TestCase):
         importer.plan = {'player_animations': [], 'weapon_animations': []}
         importer.counts = {}
         calls = Mock()
-        for name in ('ensure_setup', 'copy_game_data', 'import_skeletal_mesh', 'apply_weapon_sockets',
+        for name in ('configure_required_plugins', 'ensure_setup', 'copy_game_data',
+                     'import_skeletal_mesh', 'apply_weapon_sockets',
                      'import_textures', 'import_ui_images', 'import_materials', 'import_static_meshes',
                      'import_animations', 'update_additive_playback', 'update_montages', 'import_localization',
                      'tidy_empty_folders'):
@@ -1286,8 +1525,14 @@ class SetupRecoveryImportTests(unittest.TestCase):
             calls.attach_mock(method, name)
         with patch.object(runtime, 'log'):
             importer.run()
-        self.assertEqual([call[0] for call in calls.mock_calls[:4]],
-                         ['ensure_setup', 'copy_game_data', 'import_skeletal_mesh', 'apply_weapon_sockets'])
+        self.assertEqual([call[0] for call in calls.mock_calls[:5]],
+                         ['configure_required_plugins', 'ensure_setup', 'copy_game_data',
+                          'import_skeletal_mesh', 'apply_weapon_sockets'])
+        calls.reset_mock()
+        importer.configure_required_plugins.side_effect = RuntimeError('Missing framework')
+        with patch.object(runtime, 'log'), self.assertRaisesRegex(RuntimeError, 'Missing framework'):
+            importer.run()
+        self.assertEqual([call[0] for call in calls.mock_calls], ['configure_required_plugins'])
 
 
 def reload_entry(montage):
@@ -1337,6 +1582,51 @@ class CollectionSidTests(unittest.TestCase):
                 {'sid': 'GunTRS_AttachSights', 'kind': 'iron_sight', 'source_sid': 'Ironsights_03'},
                 {'sid': 'EN_GLaunch_1', 'kind': 'grenade_launcher', 'source_sid': 'EN_GLaunch_1'}]),
             {'Ironsights_03': 'GunTRS_AttachSights'})
+
+    def test_permanent_structural_parts_get_independent_entries_and_preserve_existing_ones(self):
+        default = Struct(attach_animation=Struct(character=None, weapon=None),
+                         detach_animation=Struct(character=None, weapon=None))
+        api = SimpleNamespace(AttachDetachAnimations=lambda: default.copy(), Name=Name)
+        parts = [{'sid': 'GunGun_Stock', 'kind': 'stock', 'permanent': True},
+                 {'sid': 'GunGun_FoldingStock', 'kind': 'stock', 'permanent': True}]
+        for empty in (False, True):
+            with self.subTest(empty=empty):
+                importer, collection = self.make(attachments=parts)
+                importer.manifest['magazines'] = []
+                internal = collection.get_editor_property('internal_animations')
+                existing = {} if empty else {
+                    Name('TopRailViper'): attach_entry('MG_rail'),
+                    Name('GunGun_Stock'): attach_entry('MG_custom_stock')}
+                internal.set_editor_property('attaching_by_sid', existing)
+                collection.set_editor_property('internal_animations', internal)
+                with patch.object(runtime, 'unreal', api):
+                    self.assertTrue(importer.sync_collection_sids(collection, {'lines': []}))
+                    self.assertFalse(importer.sync_collection_sids(collection, {'lines': []}))
+                result = self.maps(collection)['attaching_by_sid']
+                self.assertEqual(set(result), set(existing) | {part['sid'] for part in parts})
+                for sid, value in existing.items():
+                    self.assertEqual(result[sid].export_text(), value.export_text())
+                for sid in {part['sid'] for part in parts} - set(existing):
+                    self.assertEqual(result[sid].export_text(), default.export_text())
+                    self.assertIsInstance(next(key for key in result if key == sid), Name)
+                importer.library.save_loaded_asset.assert_called_once_with(collection)
+
+    def test_failed_structural_binding_save_restores_original_and_is_fatal(self):
+        importer, collection = self.make(attachments=[
+            {'sid': 'GunGun_Stock', 'kind': 'stock', 'permanent': True}])
+        before = collection.get_editor_property('internal_animations').export_text()
+        importer.library.save_loaded_asset.return_value = False
+        api = SimpleNamespace(AttachDetachAnimations=lambda: Struct(), Name=Name)
+        with patch.object(runtime, 'unreal', api):
+            with self.assertRaisesRegex(RuntimeError, 'structural attachment bindings were restored'):
+                importer.sync_collection_sids(collection, {'lines': []})
+        self.assertEqual(collection.get_editor_property('internal_animations').export_text(), before)
+        importer.library.save_loaded_asset.reset_mock()
+        with patch.object(runtime, 'planned_collection_sids', side_effect=ValueError('Ambiguous donor')):
+            with self.assertRaisesRegex(RuntimeError, 'cannot plan structural attachment bindings'):
+                importer.sync_collection_sids(collection, {'lines': []})
+        importer.library.save_loaded_asset.assert_not_called()
+        self.assertEqual(collection.get_editor_property('internal_animations').export_text(), before)
 
     def test_existing_shared_magazine_sid_replaces_donor_in_all_collection_maps(self):
         source = {

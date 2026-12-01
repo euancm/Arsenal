@@ -27,7 +27,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunUDP_Upgrade_Barrel_1",
@@ -52,7 +53,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunUDP_Upgrade_Barrel_2_1",
@@ -83,7 +85,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunUDP_Upgrade_Barrel_2_2",
@@ -115,7 +118,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunUDP_Upgrade_Body_1",
@@ -141,7 +145,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunUDP_Upgrade_Body_2",
@@ -170,7 +175,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       }
     ],
     "TemplateSMG": [
@@ -197,7 +203,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunViper_Upgrade_Attachment_Laser",
@@ -226,7 +233,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunViper_Upgrade_Barrel_1_1",
@@ -253,7 +261,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunViper_Upgrade_Barrel_1_2",
@@ -280,7 +289,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunViper_Upgrade_Barrel_2_1",
@@ -313,7 +323,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunViper_Upgrade_Barrel_2_2",
@@ -345,7 +356,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunViper_Upgrade_Barrel_3",
@@ -375,7 +387,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunViper_Upgrade_Body_1",
@@ -400,7 +413,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunViper_Upgrade_Body_2",
@@ -429,7 +443,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunViper_Upgrade_Body_3_1",
@@ -464,7 +479,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunViper_Upgrade_Body_3_2",
@@ -495,7 +511,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunViper_Upgrade_Attachment_Laser_HP",
@@ -524,7 +541,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 5
       },
       {
         "sid": "GunViper_Upgrade_Attachment_Offset_Stock",
@@ -549,7 +567,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 5
       }
     ],
     "TemplateRifle": [
@@ -578,7 +597,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunAK74_Upgrade_Barrel_1",
@@ -603,7 +623,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunAK74_Upgrade_Barrel_2_1",
@@ -635,7 +656,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunAK74_Upgrade_Barrel_2_2",
@@ -666,7 +688,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunAK74_Upgrade_Body_1",
@@ -691,7 +714,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunAK74_Upgrade_Body_2",
@@ -720,7 +744,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunAK74_Upgrade_Stock_1",
@@ -745,7 +770,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunAK74_Upgrade_Stock_2",
@@ -775,7 +801,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunAK74_Upgrade_Stock_3",
@@ -804,7 +831,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunAK74_Upgrade_Attachment_Offset_Stock",
@@ -829,7 +857,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 5
       }
     ],
     "TemplateShotgun": [
@@ -860,7 +889,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunM860_Upgrade_Attachment_Mag",
@@ -891,7 +921,8 @@
           "Blueprint_M860_Upgrade_1"
         ],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunM860_Upgrade_Barrel_1_1",
@@ -918,7 +949,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunM860_Upgrade_Barrel_1_2",
@@ -947,7 +979,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunM860_Upgrade_Barrel_2_1",
@@ -978,7 +1011,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunM860_Upgrade_Stock_1_1",
@@ -1005,7 +1039,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunM860_Upgrade_Stock_1_2",
@@ -1032,7 +1067,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunM860_Upgrade_Stock_2_1",
@@ -1064,7 +1100,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunM860_Upgrade_Stock_2_2",
@@ -1096,7 +1133,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunM860_Upgrade_Stock_3",
@@ -1127,7 +1165,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunM860_Upgrade_Attachment_Laser_HP",
@@ -1156,7 +1195,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 6
       },
       {
         "sid": "GunM860_Upgrade_Attachment_Offset_Stock",
@@ -1181,7 +1221,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 6
       }
     ],
     "TemplateSniper": [
@@ -1211,7 +1252,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunThreeLine_Upgrade_Attachment_Rail",
@@ -1236,7 +1278,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunThreeLine_Upgrade_Attachment_Grip",
@@ -1266,7 +1309,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunThreeLine_Upgrade_Barrel_1",
@@ -1291,7 +1335,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunThreeLine_Upgrade_Barrel_2_1",
@@ -1322,7 +1367,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunThreeLine_Upgrade_Barrel_2_2",
@@ -1354,7 +1400,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunThreeLine_Upgrade_Barrel_3",
@@ -1386,7 +1433,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunThreeLine_Upgrade_Grip_1",
@@ -1411,7 +1459,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunThreeLine_Upgrade_Grip_2_1",
@@ -1443,7 +1492,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunThreeLine_Upgrade_Grip_2_2",
@@ -1474,7 +1524,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunThreeLine_Upgrade_Stock_1_1",
@@ -1501,7 +1552,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunThreeLine_Upgrade_Stock_1_2",
@@ -1528,7 +1580,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunThreeLine_Upgrade_Attachment_Offset_Stock",
@@ -1553,7 +1606,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 5
       }
     ],
     "TemplatePM": [
@@ -1580,7 +1634,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunPM_Upgrade_Barrel_2",
@@ -1610,7 +1665,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunPM_Upgrade_Body_1",
@@ -1635,7 +1691,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       }
     ],
     "TemplateAPB": [
@@ -1662,7 +1719,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunAPB_Upgrade_Attachment_Laser",
@@ -1690,7 +1748,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunAPB_Upgrade_Attachment_AutMuz",
@@ -1718,7 +1777,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunAPB_Upgrade_Barrel_1",
@@ -1743,7 +1803,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunAPB_Upgrade_Barrel_2_1",
@@ -1775,7 +1836,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunAPB_Upgrade_Barrel_2_2",
@@ -1806,7 +1868,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunAPB_Upgrade_Barrel_3_1",
@@ -1840,7 +1903,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunAPB_Upgrade_Barrel_3_2",
@@ -1874,7 +1938,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunAPB_Upgrade_Body_1_1",
@@ -1902,7 +1967,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunAPB_Upgrade_Body_1_2",
@@ -1929,7 +1995,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunAPB_Upgrade_Body_2",
@@ -1959,7 +2026,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunAPB_Upgrade_Grip_1",
@@ -1985,7 +2053,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunAPB_Upgrade_Grip_2_1",
@@ -2016,7 +2085,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunAPB_Upgrade_Grip_2_2",
@@ -2047,7 +2117,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunAPB_Upgrade_Grip_3",
@@ -2079,7 +2150,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       }
     ],
     "TemplateM10": [
@@ -2109,7 +2181,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunM10_Upgrade_Attachment_Rail",
@@ -2134,7 +2207,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunM10_Upgrade_Barrel_1",
@@ -2159,7 +2233,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunM10_Upgrade_Barrel_2_1",
@@ -2190,7 +2265,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunM10_Upgrade_Barrel_2_2",
@@ -2221,7 +2297,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunM10_Upgrade_Grip_1",
@@ -2247,7 +2324,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunM10_Upgrade_Grip_2_1",
@@ -2280,7 +2358,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunM10_Upgrade_Grip_2_2",
@@ -2313,7 +2392,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       }
     ],
     "TemplateRhino": [
@@ -2340,7 +2420,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunRhino_Upgrade_Attachment_Laser",
@@ -2368,7 +2449,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunRhino_Upgrade_Attachment_SinMuz",
@@ -2395,7 +2477,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunRhino_Upgrade_Barrel_1",
@@ -2420,7 +2503,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunRhino_Upgrade_Barrel_2_1",
@@ -2451,7 +2535,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunRhino_Upgrade_Barrel_2_2",
@@ -2482,7 +2567,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunRhino_Upgrade_Barrel_3",
@@ -2513,7 +2599,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunRhino_Upgrade_Body_1_1",
@@ -2552,7 +2639,8 @@
           "Blueprint_Rhino_Upgrade_1"
         ],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunRhino_Upgrade_Body_1_2",
@@ -2582,7 +2670,8 @@
           "Blueprint_Rhino_Upgrade_1"
         ],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunRhino_Upgrade_Grip_1",
@@ -2607,7 +2696,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunRhino_Upgrade_Grip_2_1",
@@ -2638,7 +2728,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunRhino_Upgrade_Grip_2_2",
@@ -2669,7 +2760,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunRhino_Upgrade_Grip_3",
@@ -2700,7 +2792,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       }
     ],
     "TemplateKora": [
@@ -2730,7 +2823,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunKora_Upgrade_Attachment_Rail",
@@ -2755,7 +2849,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunKora_Upgrade_Attachment_SinMuz",
@@ -2782,7 +2877,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunKora_Upgrade_Barrel_1",
@@ -2807,7 +2903,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunKora_Upgrade_Barrel_2",
@@ -2837,7 +2934,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunKora_Upgrade_Body_1",
@@ -2862,7 +2960,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunKora_Upgrade_Body_2",
@@ -2891,7 +2990,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunKora_Upgrade_Grip_1",
@@ -2916,7 +3016,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunKora_Upgrade_Grip_2_1",
@@ -2947,7 +3048,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunKora_Upgrade_Grip_2_2",
@@ -2979,7 +3081,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       }
     ],
     "TemplateAKU": [
@@ -3008,7 +3111,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 0
       },
       {
         "sid": "GunAKU_Upgrade_Attachment_Rail",
@@ -3033,7 +3137,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 0
       },
       {
         "sid": "GunAKU_Upgrade_Handguard_1_1",
@@ -3060,7 +3165,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 0
       },
       {
         "sid": "GunAKU_Upgrade_Handguard_1_2",
@@ -3087,7 +3193,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 0
       },
       {
         "sid": "GunAKU_Upgrade_Handguard_2_1",
@@ -3119,7 +3226,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 0
       },
       {
         "sid": "GunAKU_Upgrade_Handguard_2_2",
@@ -3151,7 +3259,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 0
       },
       {
         "sid": "GunAKU_Upgrade_Body_1",
@@ -3176,7 +3285,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 0
       },
       {
         "sid": "GunAKU_Upgrade_Body_2_1",
@@ -3208,7 +3318,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 0
       },
       {
         "sid": "GunAKU_Upgrade_Body_2_2",
@@ -3239,7 +3350,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 0
       },
       {
         "sid": "GunAKU_Upgrade_Stock_1_1",
@@ -3266,7 +3378,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 0
       },
       {
         "sid": "GunAKU_Upgrade_Stock_1_2",
@@ -3293,7 +3406,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 0
       },
       {
         "sid": "GunAKU_Upgrade_Attachment_Offset_Stock",
@@ -3318,7 +3432,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 5
       }
     ],
     "TemplateBucket": [
@@ -3345,7 +3460,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunBucket_Upgrade_Attachment_AutMuz",
@@ -3372,7 +3488,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunBucket_Upgrade_Attachment_Laser",
@@ -3401,7 +3518,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunBucket_Upgrade_Barrel_1",
@@ -3426,7 +3544,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunBucket_Upgrade_Barrel_2_1",
@@ -3457,7 +3576,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunBucket_Upgrade_Barrel_2_2",
@@ -3488,7 +3608,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunBucket_Upgrade_Barrel_3",
@@ -3519,7 +3640,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunBucket_Upgrade_Body_1",
@@ -3544,7 +3666,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunBucket_Upgrade_Body_2",
@@ -3573,7 +3696,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunBucket_Upgrade_Body_3",
@@ -3602,7 +3726,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunBucket_Upgrade_Grip_1",
@@ -3628,7 +3753,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunBucket_Upgrade_Grip_2",
@@ -3657,7 +3783,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunBucket_Upgrade_Grip_3",
@@ -3686,7 +3813,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunBucket_Upgrade_Attachment_Laser_HP",
@@ -3715,7 +3843,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 6
       },
       {
         "sid": "GunBucket_Upgrade_Attachment_Offset_Stock",
@@ -3740,7 +3869,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 6
       }
     ],
     "TemplateIntegral": [
@@ -3771,7 +3901,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunIntegral_Upgrade_Attachment_AutMuz",
@@ -3800,7 +3931,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunIntegral_Upgrade_Attachment_Laser",
@@ -3829,7 +3961,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunIntegral_Upgrade_Attachment_Grip",
@@ -3856,7 +3989,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunIntegral_Upgrade_Attachment_FrontExtension",
@@ -3885,7 +4019,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunIntegral_Upgrade_Barrel_1",
@@ -3910,7 +4045,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunIntegral_Upgrade_Barrel_2",
@@ -3939,7 +4075,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunIntegral_Upgrade_Barrel_3_1",
@@ -3972,7 +4109,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunIntegral_Upgrade_Barrel_3_2",
@@ -4006,7 +4144,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunIntegral_Upgrade_Body_1",
@@ -4031,7 +4170,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunIntegral_Upgrade_Body_2_1",
@@ -4062,7 +4202,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunIntegral_Upgrade_Body_2_2",
@@ -4093,7 +4234,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunIntegral_Upgrade_Body_3",
@@ -4127,7 +4269,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunIntegral_Upgrade_Stock_1",
@@ -4152,7 +4295,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunIntegral_Upgrade_Stock_2_1",
@@ -4183,7 +4327,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunIntegral_Upgrade_Stock_2_2",
@@ -4215,7 +4360,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunIntegral_Upgrade_Attachment_Laser_HP",
@@ -4244,7 +4390,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 7
       },
       {
         "sid": "GunIntegral_Upgrade_Attachment_Offset_Stock",
@@ -4269,7 +4416,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 7
       }
     ],
     "TemplateZubr": [
@@ -4300,7 +4448,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Attachment_AutMuz",
@@ -4329,7 +4478,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Attachment_Laser",
@@ -4358,7 +4508,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Attachment_Rail",
@@ -4383,7 +4534,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Barrel_1",
@@ -4408,7 +4560,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Barrel_2_1",
@@ -4442,7 +4595,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Barrel_2_2",
@@ -4475,7 +4629,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Barrel_3",
@@ -4505,7 +4660,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Handguard_1",
@@ -4530,7 +4686,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Handguard_2_1",
@@ -4563,7 +4720,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Handguard_2_2",
@@ -4596,7 +4754,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Body_1",
@@ -4621,7 +4780,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Body_2",
@@ -4650,7 +4810,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Grip_1",
@@ -4675,7 +4836,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Grip_2_1",
@@ -4706,7 +4868,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Grip_2_2",
@@ -4738,7 +4901,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Grip_3",
@@ -4768,7 +4932,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunZubr_Upgrade_Attachment_Laser_HP",
@@ -4797,7 +4962,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 7
       },
       {
         "sid": "GunZubr_Upgrade_Attachment_Offset_Stock",
@@ -4822,7 +4988,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 7
       }
     ],
     "TemplateFora230": [
@@ -4851,7 +5018,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunFora230_Upgrade_Attachment_Laser",
@@ -4880,7 +5048,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunFora230_Upgrade_Attachment_Laser_HP",
@@ -4909,7 +5078,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunFora230_Upgrade_Attachment_Offset_Stock",
@@ -4934,7 +5104,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunFora230_Upgrade_Barrel_1_1",
@@ -4961,7 +5132,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunFora230_Upgrade_Barrel_1_2",
@@ -4988,7 +5160,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunFora230_Upgrade_Barrel_2",
@@ -5018,7 +5191,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunFora230_Upgrade_Handguard_1",
@@ -5043,7 +5217,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunFora230_Upgrade_Handguard_2",
@@ -5072,7 +5247,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunFora230_Upgrade_Body_1",
@@ -5097,7 +5273,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunFora230_Upgrade_Body_2_1",
@@ -5132,7 +5309,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunFora230_Upgrade_Body_2_2",
@@ -5169,7 +5347,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunFora230_Upgrade_Stock_1",
@@ -5194,7 +5373,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunFora230_Upgrade_Stock_2",
@@ -5224,7 +5404,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunFora230_Upgrade_Stock_3",
@@ -5254,7 +5435,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       }
     ],
     "TemplateM16": [
@@ -5283,7 +5465,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunM16_Upgrade_Barrel_1",
@@ -5308,7 +5491,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunM16_Upgrade_Barrel_2_1",
@@ -5339,7 +5523,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunM16_Upgrade_Barrel_2_2",
@@ -5370,7 +5555,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunM16_Upgrade_Barrel_3",
@@ -5401,7 +5587,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunM16_Upgrade_Body_1",
@@ -5426,7 +5613,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunM16_Upgrade_Grip_1",
@@ -5451,7 +5639,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunM16_Upgrade_Grip_2",
@@ -5480,7 +5669,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunM16_Upgrade_Stock_1",
@@ -5505,7 +5695,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunM16_Upgrade_Attachment_Offset_Stock",
@@ -5530,7 +5721,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 6
       }
     ],
     "TemplateG37": [
@@ -5561,7 +5753,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunG37_Upgrade_Attachment_AutMuz",
@@ -5590,7 +5783,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunG37_Upgrade_Attachment_Laser",
@@ -5619,7 +5813,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunG37_Upgrade_Attachment_Grip",
@@ -5646,7 +5841,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunG37_Upgrade_Attachment_Rail",
@@ -5672,7 +5868,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunG37_Upgrade_Barrel_1",
@@ -5697,7 +5894,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunG37_Upgrade_Barrel_2_1",
@@ -5728,7 +5926,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunG37_Upgrade_Barrel_2_2",
@@ -5759,7 +5958,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunG37_Upgrade_Handguard_1_1",
@@ -5786,7 +5986,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunG37_Upgrade_Handguard_1_2",
@@ -5813,7 +6014,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunG37_Upgrade_Body_1_1",
@@ -5840,7 +6042,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunG37_Upgrade_Body_1_2",
@@ -5867,7 +6070,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunG37_Upgrade_Stock_1_1",
@@ -5894,7 +6098,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunG37_Upgrade_Stock_1_2",
@@ -5921,7 +6126,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunG37_Upgrade_Stock_2_1",
@@ -5954,7 +6160,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunG37_Upgrade_Stock_2_2",
@@ -5986,7 +6193,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunG37_Upgrade_Attachment_Laser_HP",
@@ -6015,7 +6223,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 6
       },
       {
         "sid": "GunG37_Upgrade_Attachment_Offset_Stock",
@@ -6040,7 +6249,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 6
       }
     ],
     "TemplateFora": [
@@ -6071,7 +6281,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunFora_Upgrade_Attachment_AutMuz",
@@ -6100,7 +6311,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunFora_Upgrade_Attachment_Laser",
@@ -6129,7 +6341,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunFora_Upgrade_Attachment_Grip",
@@ -6156,7 +6369,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunFora_Upgrade_Barrel_1",
@@ -6181,7 +6395,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunFora_Upgrade_Barrel_2",
@@ -6210,7 +6425,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunFora_Upgrade_Barrel_3",
@@ -6239,7 +6455,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunFora_Upgrade_Handguard_1",
@@ -6264,7 +6481,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunFora_Upgrade_Handguard_2_1",
@@ -6295,7 +6513,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunFora_Upgrade_Handguard_2_2",
@@ -6326,7 +6545,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunFora_Upgrade_Body_1",
@@ -6352,7 +6572,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunFora_Upgrade_Body_2_1",
@@ -6389,7 +6610,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunFora_Upgrade_Body_2_2",
@@ -6420,7 +6642,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunFora_Upgrade_Body_3_1",
@@ -6452,7 +6675,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunFora_Upgrade_Body_3_2",
@@ -6484,7 +6708,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunFora_Upgrade_Attachment_Laser_HP",
@@ -6513,7 +6738,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 6
       },
       {
         "sid": "GunFora_Upgrade_Attachment_Offset_Stock",
@@ -6538,7 +6764,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 6
       }
     ],
     "TemplateGrim": [
@@ -6569,7 +6796,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Attachment_AutMuz",
@@ -6598,7 +6826,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Attachment_Rail",
@@ -6623,7 +6852,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Attachment_Laser",
@@ -6652,7 +6882,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Barrel_1_1",
@@ -6679,7 +6910,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Barrel_1_2",
@@ -6706,7 +6938,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Barrel_2",
@@ -6737,7 +6970,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Body_1",
@@ -6762,7 +6996,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Body_2_1",
@@ -6791,7 +7026,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Body_2_2",
@@ -6820,7 +7056,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Body_3_1",
@@ -6852,7 +7089,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Body_3_2",
@@ -6884,7 +7122,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Grip_1",
@@ -6909,7 +7148,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Grip_2_1",
@@ -6940,7 +7180,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Grip_2_2",
@@ -6971,7 +7212,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Grip_3",
@@ -7001,7 +7243,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Stock_1",
@@ -7026,7 +7269,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Stock_2_1",
@@ -7059,7 +7303,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Stock_2_2",
@@ -7092,7 +7337,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunGrim_Upgrade_Attachment_Laser_HP",
@@ -7121,7 +7367,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 7
       },
       {
         "sid": "GunGrim_Upgrade_Attachment_Offset_Stock",
@@ -7146,7 +7393,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 7
       }
     ],
     "TemplateGvintar": [
@@ -7177,7 +7425,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunGvintar_Upgrade_Barrel_1",
@@ -7202,7 +7451,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunGvintar_Upgrade_Barrel_2_1",
@@ -7233,7 +7483,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunGvintar_Upgrade_Barrel_2_2",
@@ -7264,7 +7515,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunGvintar_Upgrade_Barrel_3",
@@ -7296,7 +7548,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunGvintar_Upgrade_Body_1_1",
@@ -7323,7 +7576,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunGvintar_Upgrade_Body_1_2",
@@ -7351,7 +7605,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunGvintar_Upgrade_Body_2",
@@ -7381,7 +7636,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunGvintar_Upgrade_Body_3",
@@ -7412,7 +7668,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunGvintar_Upgrade_Stock_1_1",
@@ -7439,7 +7696,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunGvintar_Upgrade_Stock_1_2",
@@ -7467,7 +7725,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunGvintar_Upgrade_Stock_2_1",
@@ -7499,7 +7758,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunGvintar_Upgrade_Stock_2_2",
@@ -7531,7 +7791,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunGvintar_Upgrade_Attachment_Laser_HP",
@@ -7560,7 +7821,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 6
       },
       {
         "sid": "GunGvintar_Upgrade_Attachment_Offset_Stock",
@@ -7585,7 +7847,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 6
       }
     ],
     "TemplateKharod": [
@@ -7614,7 +7877,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Attachment_Grip",
@@ -7641,7 +7905,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Attachment_Laser",
@@ -7670,7 +7935,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Barrel_1",
@@ -7695,7 +7961,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Barrel_2_1",
@@ -7726,7 +7993,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Barrel_2_2",
@@ -7757,7 +8025,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Barrel_3_1",
@@ -7790,7 +8059,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Barrel_3_2",
@@ -7822,7 +8092,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Handguard_1",
@@ -7847,7 +8118,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Handguard_2_1",
@@ -7880,7 +8152,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Handguard_2_2",
@@ -7913,7 +8186,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Body_1",
@@ -7942,7 +8216,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Grip_1",
@@ -7967,7 +8242,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Grip_2",
@@ -7996,7 +8272,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Grip_3",
@@ -8026,7 +8303,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Stock_1",
@@ -8052,7 +8330,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Stock_2_1",
@@ -8083,7 +8362,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Stock_2_2",
@@ -8114,7 +8394,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Stock_3",
@@ -8144,7 +8425,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunKharod_Upgrade_Attachment_Laser_HP",
@@ -8173,7 +8455,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 8
       },
       {
         "sid": "GunKharod_Upgrade_Attachment_Offset_Stock",
@@ -8198,7 +8481,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 8
       }
     ],
     "TemplateLavina": [
@@ -8229,7 +8513,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Attachment_Grip",
@@ -8256,7 +8541,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Attachment_Rail",
@@ -8281,7 +8567,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Barrel_1",
@@ -8306,7 +8593,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Barrel_2_1",
@@ -8337,7 +8625,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Barrel_2_2",
@@ -8368,7 +8657,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Barrel_3",
@@ -8398,7 +8688,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Handguard_1_1",
@@ -8426,7 +8717,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Handguard_1_2",
@@ -8453,7 +8745,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Body_1_1",
@@ -8480,7 +8773,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Body_1_2",
@@ -8508,7 +8802,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Body_2",
@@ -8538,7 +8833,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Body_3",
@@ -8569,7 +8865,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Grip_1",
@@ -8594,7 +8891,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Grip_2",
@@ -8625,7 +8923,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Stock_1",
@@ -8650,7 +8949,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Stock_2_1",
@@ -8681,7 +8981,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Stock_2_2",
@@ -8712,7 +9013,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunLavina_Upgrade_Attachment_Laser_HP",
@@ -8741,7 +9043,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 7
       },
       {
         "sid": "GunLavina_Upgrade_Attachment_Offset_Stock",
@@ -8766,7 +9069,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 7
       }
     ],
     "TemplateDnipro": [
@@ -8795,7 +9099,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Attachment_SinMuz",
@@ -8824,7 +9129,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Attachment_AutMuz",
@@ -8853,7 +9159,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Attachment_Laser",
@@ -8882,7 +9189,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Barrel_1_1",
@@ -8909,7 +9217,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Barrel_1_2",
@@ -8936,7 +9245,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Barrel_2_1",
@@ -8968,7 +9278,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Barrel_2_2",
@@ -9000,7 +9311,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Barrel_3",
@@ -9033,7 +9345,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Handguard_1_1",
@@ -9060,7 +9373,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Handguard_1_2",
@@ -9087,7 +9401,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Handguard_2_1",
@@ -9119,7 +9434,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Handguard_2_2",
@@ -9152,7 +9468,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Handguard_3",
@@ -9182,7 +9499,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Body_1",
@@ -9207,7 +9525,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Body_2",
@@ -9243,7 +9562,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Stock_1_1",
@@ -9270,7 +9590,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Stock_1_2",
@@ -9297,7 +9618,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Stock_2_1",
@@ -9329,7 +9651,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Stock_2_2",
@@ -9362,7 +9685,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunDnipro_Upgrade_Attachment_Laser_HP",
@@ -9391,7 +9715,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 8
       },
       {
         "sid": "GunDnipro_Upgrade_Attachment_Offset_Stock",
@@ -9416,7 +9741,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 8
       }
     ],
     "TemplateArev": [
@@ -9447,7 +9773,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Attachment_SinMuz",
@@ -9476,7 +9803,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Attachment_Grip",
@@ -9503,7 +9831,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Attachment_Laser",
@@ -9532,7 +9861,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Attachment_Laser_HP",
@@ -9561,7 +9891,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Attachment_Offset_Stock",
@@ -9586,7 +9917,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Barrel_1_1",
@@ -9613,7 +9945,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Barrel_1_2",
@@ -9640,7 +9973,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Barrel_2",
@@ -9670,7 +10004,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Barrel_3_1",
@@ -9701,7 +10036,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Barrel_3_2",
@@ -9733,7 +10069,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Handguard_1_1",
@@ -9761,7 +10098,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Handguard_1_2",
@@ -9788,7 +10126,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Handguard_2_1",
@@ -9820,7 +10159,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Handguard_2_2",
@@ -9852,7 +10192,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Body_1",
@@ -9877,7 +10218,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Body_2",
@@ -9906,7 +10248,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Body_3",
@@ -9935,7 +10278,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Grip_1",
@@ -9960,7 +10304,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Grip_2_1",
@@ -9991,7 +10336,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Grip_2_2",
@@ -10022,7 +10368,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Grip_3_1",
@@ -10055,7 +10402,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Grip_3_2",
@@ -10087,7 +10435,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Stock_1_1",
@@ -10114,7 +10463,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Stock_1_2",
@@ -10141,7 +10491,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Stock_2_1",
@@ -10173,7 +10524,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunArev_Upgrade_Stock_2_2",
@@ -10205,7 +10557,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 7
       }
     ],
     "TemplatePKP": [
@@ -10234,7 +10587,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunPKP_Upgrade_Attachment_Grip",
@@ -10261,7 +10615,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunPKP_Upgrade_Attachment_Rail",
@@ -10286,7 +10641,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunPKP_Upgrade_Barrel_1",
@@ -10311,7 +10667,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunPKP_Upgrade_Barrel_2",
@@ -10340,7 +10697,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunPKP_Upgrade_Barrel_3",
@@ -10370,7 +10728,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunPKP_Upgrade_Handguard_1",
@@ -10395,7 +10754,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunPKP_Upgrade_Handguard_2_1",
@@ -10428,7 +10788,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunPKP_Upgrade_Handguard_2_2",
@@ -10461,7 +10822,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunPKP_Upgrade_Body_1_1",
@@ -10488,7 +10850,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunPKP_Upgrade_Body_1_2",
@@ -10516,7 +10879,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunPKP_Upgrade_Body_2",
@@ -10546,7 +10910,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunPKP_Upgrade_Stock_1",
@@ -10571,7 +10936,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunPKP_Upgrade_Stock_2_1",
@@ -10602,7 +10968,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunPKP_Upgrade_Stock_2_2",
@@ -10633,7 +11000,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunPKP_Upgrade_Stock_3",
@@ -10665,7 +11033,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunPKP_Upgrade_Attachment_Offset_Stock",
@@ -10690,7 +11059,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 7
       }
     ],
     "TemplateObrez": [
@@ -10717,7 +11087,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunObrez_Upgrade_Handguard_1",
@@ -10742,7 +11113,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunObrez_Upgrade_Grip_1",
@@ -10767,7 +11139,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunObrez_Upgrade_Grip_2",
@@ -10796,7 +11169,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       }
     ],
     "TemplateTOZ": [
@@ -10827,7 +11201,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunTOZ_Upgrade_Barrel_3",
@@ -10855,7 +11230,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunTOZ_Upgrade_Handguard_1",
@@ -10880,7 +11256,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunTOZ_Upgrade_Body_1",
@@ -10905,7 +11282,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunTOZ_Upgrade_Stock_1",
@@ -10930,7 +11308,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 1
       },
       {
         "sid": "GunTOZ_Upgrade_Stock_2",
@@ -10959,7 +11338,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunTOZ_Upgrade_Stock_3",
@@ -10988,7 +11368,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 1
       },
       {
         "sid": "GunTOZ_Upgrade_Attachment_Offset_Stock",
@@ -11013,7 +11394,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 5
       }
     ],
     "TemplateSPSA": [
@@ -11040,7 +11422,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Attachment_Grip",
@@ -11067,7 +11450,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Attachment_Laser",
@@ -11096,7 +11480,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Attachment_SinMuz",
@@ -11124,7 +11509,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Barrel_2_1",
@@ -11151,7 +11537,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Barrel_2_2",
@@ -11178,7 +11565,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Barrel_3_1",
@@ -11210,7 +11598,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Barrel_3_2",
@@ -11242,7 +11631,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Body_1",
@@ -11267,7 +11657,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Body_2_1",
@@ -11298,7 +11689,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Body_2_2",
@@ -11329,7 +11721,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Body_3_1",
@@ -11361,7 +11754,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Body_3_2",
@@ -11393,7 +11787,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Stock_1",
@@ -11418,7 +11813,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Stock_2_1",
@@ -11449,7 +11845,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Stock_2_2",
@@ -11480,7 +11877,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Stock_3",
@@ -11510,7 +11908,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunSPSA_Upgrade_Attachment_Laser_HP",
@@ -11539,7 +11938,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 7
       },
       {
         "sid": "GunSPSA_Upgrade_Attachment_Offset_Stock",
@@ -11564,7 +11964,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 7
       }
     ],
     "TemplateD12": [
@@ -11591,7 +11992,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Attachment_SinMuz",
@@ -11619,7 +12021,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Attachment_Grip",
@@ -11646,7 +12049,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Attachment_Laser",
@@ -11675,7 +12079,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Barrel_1_1",
@@ -11702,7 +12107,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Barrel_1_2",
@@ -11729,7 +12135,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Barrel_2_1",
@@ -11761,7 +12168,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Barrel_2_2",
@@ -11795,7 +12203,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Barrel_3_1",
@@ -11829,7 +12238,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Barrel_3_2",
@@ -11864,7 +12274,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Handguard_1_1",
@@ -11891,7 +12302,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Handguard_1_2",
@@ -11918,7 +12330,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Handguard_2",
@@ -11948,7 +12361,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Body_1",
@@ -11973,7 +12387,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Body_2_1",
@@ -12004,7 +12419,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Body_2_2",
@@ -12035,7 +12451,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Grip_1_1",
@@ -12062,7 +12479,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Grip_1_2",
@@ -12089,7 +12507,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Grip_2_1",
@@ -12121,7 +12540,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Grip_2_2",
@@ -12153,7 +12573,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Stock_1",
@@ -12178,7 +12599,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Stock_2",
@@ -12208,7 +12630,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Stock_3_1",
@@ -12241,7 +12664,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Stock_3_2",
@@ -12274,7 +12698,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunD12_Upgrade_Attachment_Laser_HP",
@@ -12303,7 +12728,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 8
       },
       {
         "sid": "GunD12_Upgrade_Attachment_Offset_Stock",
@@ -12328,7 +12754,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 8
       }
     ],
     "TemplateRam2": [
@@ -12358,7 +12785,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunRam2_Upgrade_Attachment_Grip",
@@ -12386,7 +12814,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunRam2_Upgrade_Attachment_Laser",
@@ -12415,7 +12844,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunRam2_Upgrade_Handguard_1_1",
@@ -12442,7 +12872,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunRam2_Upgrade_Handguard_1_2",
@@ -12469,7 +12900,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunRam2_Upgrade_Handguard_2_1",
@@ -12503,7 +12935,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunRam2_Upgrade_Handguard_2_2",
@@ -12535,7 +12968,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunRam2_Upgrade_Body_1",
@@ -12560,7 +12994,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunRam2_Upgrade_Body_2",
@@ -12591,7 +13026,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunRam2_Upgrade_Stock_1",
@@ -12617,7 +13053,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunRam2_Upgrade_Stock_2_1",
@@ -12648,7 +13085,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunRam2_Upgrade_Stock_2_2",
@@ -12679,7 +13117,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunRam2_Upgrade_Stock_3_1",
@@ -12711,7 +13150,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunRam2_Upgrade_Stock_3_2",
@@ -12743,7 +13183,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunRam2_Upgrade_Attachment_Laser_HP",
@@ -12772,7 +13213,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 8
       },
       {
         "sid": "GunRam2_Upgrade_Attachment_Offset_Stock",
@@ -12797,7 +13239,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 8
       }
     ],
     "TemplateSKP": [
@@ -12824,7 +13267,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Attachment_SinMuz",
@@ -12853,7 +13297,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Attachment_AutMuz",
@@ -12882,7 +13327,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Attachment_Laser",
@@ -12911,7 +13357,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Attachment_Laser_HP",
@@ -12940,7 +13387,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Attachment_Grip",
@@ -12968,7 +13416,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Attachment_Offset_Stock",
@@ -12993,7 +13442,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Barrel_1_1",
@@ -13020,7 +13470,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Barrel_1_2",
@@ -13047,7 +13498,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Barrel_2_1",
@@ -13079,7 +13531,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Barrel_2_2",
@@ -13111,7 +13564,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Barrel_3_1",
@@ -13144,7 +13598,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Barrel_3_2",
@@ -13176,7 +13631,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Handguard_1_1",
@@ -13203,7 +13659,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Handguard_1_2",
@@ -13230,7 +13687,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Handguard_2",
@@ -13260,7 +13718,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Body_1",
@@ -13285,7 +13744,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Body_2",
@@ -13314,7 +13774,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Grip_1_1",
@@ -13342,7 +13803,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Grip_1_2",
@@ -13369,7 +13831,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Grip_2",
@@ -13400,7 +13863,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Stock_1_1",
@@ -13427,7 +13891,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunSKP_Upgrade_Stock_1_2",
@@ -13454,7 +13919,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       }
     ],
     "TemplateMark": [
@@ -13483,7 +13949,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunMark_Upgrade_Attachment_Rail",
@@ -13508,7 +13975,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunMark_Upgrade_Attachment_Grip",
@@ -13535,7 +14003,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunMark_Upgrade_Attachment_Laser",
@@ -13564,7 +14033,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunMark_Upgrade_Barrel_1_1",
@@ -13591,7 +14061,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunMark_Upgrade_Barrel_1_2",
@@ -13618,7 +14089,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunMark_Upgrade_Barrel_2_1",
@@ -13650,7 +14122,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunMark_Upgrade_Barrel_2_2",
@@ -13683,7 +14156,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunMark_Upgrade_Body_1_1",
@@ -13710,7 +14184,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunMark_Upgrade_Body_1_2",
@@ -13737,7 +14212,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunMark_Upgrade_Grip_1_1",
@@ -13765,7 +14241,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunMark_Upgrade_Grip_1_2",
@@ -13792,7 +14269,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunMark_Upgrade_Grip_2",
@@ -13822,7 +14300,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunMark_Upgrade_Grip_3_1",
@@ -13853,7 +14332,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunMark_Upgrade_Grip_3_2",
@@ -13884,7 +14364,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunMark_Upgrade_Attachment_Laser_HP",
@@ -13913,7 +14394,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 6
       },
       {
         "sid": "GunMark_Upgrade_Attachment_Offset_Stock",
@@ -13938,7 +14420,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 6
       }
     ],
     "TemplateGP3A": [
@@ -13965,7 +14448,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Attachment_SinMuz",
@@ -13994,7 +14478,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Attachment_AutMuz",
@@ -14023,7 +14508,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Attachment_Laser",
@@ -14052,7 +14538,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Attachment_Laser_HP",
@@ -14081,7 +14568,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Attachment_Grip",
@@ -14108,7 +14596,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Attachment_Offset_Stock",
@@ -14133,7 +14622,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Barrel_1_1",
@@ -14160,7 +14650,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Barrel_1_2",
@@ -14187,7 +14678,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Barrel_2_1",
@@ -14219,7 +14711,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Barrel_2_2",
@@ -14251,7 +14744,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Barrel_3",
@@ -14282,7 +14776,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Handguard_1_1",
@@ -14309,7 +14804,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Handguard_1_2",
@@ -14336,7 +14832,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Handguard_2_1",
@@ -14368,7 +14865,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Handguard_2_2",
@@ -14400,7 +14898,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Body_1",
@@ -14425,7 +14924,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Body_2_1",
@@ -14456,7 +14956,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Body_2_2",
@@ -14488,7 +14989,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Grip_1_1",
@@ -14516,7 +15018,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Grip_1_2",
@@ -14544,7 +15047,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Grip_2_1",
@@ -14576,7 +15080,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Grip_2_2",
@@ -14608,7 +15113,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 8
       },
       {
         "sid": "GunGP3A_Upgrade_Grip_3",
@@ -14638,7 +15144,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Stock_1",
@@ -14663,7 +15170,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Stock_2_1",
@@ -14694,7 +15202,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunGP3A_Upgrade_Stock_2_2",
@@ -14725,7 +15234,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       }
     ],
     "TemplateSVD": [
@@ -14755,7 +15265,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunSVDM_Upgrade_Attachment_Laser",
@@ -14784,7 +15295,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunSVDM_Upgrade_Barrel_1",
@@ -14809,7 +15321,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunSVDM_Upgrade_Barrel_2_1",
@@ -14840,7 +15353,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunSVDM_Upgrade_Barrel_2_2",
@@ -14871,7 +15385,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunSVDM_Upgrade_Body_1_1",
@@ -14898,7 +15413,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunSVDM_Upgrade_Body_1_2",
@@ -14925,7 +15441,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunSVDM_Upgrade_Stock_1",
@@ -14951,7 +15468,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 2
       },
       {
         "sid": "GunSVDM_Upgrade_Stock_2_1",
@@ -14982,7 +15500,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunSVDM_Upgrade_Stock_2_2",
@@ -15013,7 +15532,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunSVDM_Upgrade_Barrel_3",
@@ -15045,7 +15565,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunSVDM_Upgrade_Barrel_3_2",
@@ -15077,7 +15598,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 2
       },
       {
         "sid": "GunSVDM_Upgrade_Attachment_Laser_HP",
@@ -15106,7 +15628,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 6
       },
       {
         "sid": "GunSVDM_Upgrade_Attachment_Offset_Stock",
@@ -15131,7 +15654,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 6
       }
     ],
     "TemplateM701": [
@@ -15161,7 +15685,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunM701_Upgrade_Attachment_Laser",
@@ -15190,7 +15715,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunM701_Upgrade_Barrel_1",
@@ -15215,7 +15741,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunM701_Upgrade_Barrel_2_1",
@@ -15248,7 +15775,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunM701_Upgrade_Barrel_2_2",
@@ -15281,7 +15809,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunM701_Upgrade_Barrel_3",
@@ -15314,7 +15843,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunM701_Upgrade_Body_1",
@@ -15339,7 +15869,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunM701_Upgrade_Body_2_1",
@@ -15370,7 +15901,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunM701_Upgrade_Body_2_2",
@@ -15401,7 +15933,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunM701_Upgrade_Body_3_1",
@@ -15435,7 +15968,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunM701_Upgrade_Body_3_2",
@@ -15470,7 +16004,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunM701_Upgrade_Stock_1",
@@ -15495,7 +16030,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 3
       },
       {
         "sid": "GunM701_Upgrade_Stock_2_1",
@@ -15526,7 +16062,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunM701_Upgrade_Stock_2_2",
@@ -15557,7 +16094,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunM701_Upgrade_Stock_3",
@@ -15588,7 +16126,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunM701_Upgrade_Barrel_3_2",
@@ -15620,7 +16159,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 3
       },
       {
         "sid": "GunM701_Upgrade_Attachment_Laser_HP",
@@ -15649,7 +16189,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 7
       },
       {
         "sid": "GunM701_Upgrade_Attachment_Offset_Stock",
@@ -15674,7 +16215,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 7
       }
     ],
     "TemplateSVU": [
@@ -15703,7 +16245,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Attachment_Grip",
@@ -15732,7 +16275,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Attachment_Laser",
@@ -15761,7 +16305,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Barrel_1_1",
@@ -15788,7 +16333,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Barrel_1_2",
@@ -15815,7 +16361,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Barrel_2_1",
@@ -15847,7 +16394,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Barrel_2_2",
@@ -15879,7 +16427,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Handguard_1",
@@ -15904,7 +16453,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Handguard_2_1",
@@ -15935,7 +16485,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Handguard_2_2",
@@ -15966,7 +16517,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Handguard_3",
@@ -15997,7 +16549,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Grip_1_1",
@@ -16024,7 +16577,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Grip_1_2",
@@ -16052,7 +16606,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Grip_2_1",
@@ -16085,7 +16640,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Grip_2_2",
@@ -16117,7 +16673,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Grip_3_1",
@@ -16151,7 +16708,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Grip_3_2",
@@ -16185,7 +16743,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Stock_1_1",
@@ -16213,7 +16772,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Stock_1_2",
@@ -16240,7 +16800,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Stock_2_1",
@@ -16272,7 +16833,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Stock_2_2",
@@ -16304,7 +16866,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Stock_3",
@@ -16334,7 +16897,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Barrel_3",
@@ -16367,7 +16931,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Down"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Barrel_3_2",
@@ -16399,7 +16964,8 @@
         "Skills": [],
         "ConnectionLines": [
           "EConnectionLineState::Top"
-        ]
+        ],
+        "technician_group": 4
       },
       {
         "sid": "GunSVU_Upgrade_Attachment_Laser_HP",
@@ -16428,7 +16994,8 @@
         ],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 8
       },
       {
         "sid": "GunSVU_Upgrade_Attachment_Offset_Stock",
@@ -16453,7 +17020,8 @@
         "InterchangeableUpgradePrototypeSIDs": [],
         "RequiredItemPrototypeSIDs": [],
         "Skills": [],
-        "ConnectionLines": []
+        "ConnectionLines": [],
+        "technician_group": 8
       }
     ],
     "TemplateGauss": [],
@@ -18952,5 +19520,141 @@
       "Positive": "EBeneficial::Positive",
       "enum_id": 322
     }
-  }
+  },
+  "technicians": [
+    {
+      "AllTechnicianNPC": true,
+      "Hors": true,
+      "Konder": true,
+      "Linza": true,
+      "LinzaM": true,
+      "PowerPlug_Pripyat": true,
+      "SerzEremeev": true,
+      "Stepsel": true,
+      "Surup": true,
+      "TechnicianNPC": true,
+      "garpia_0": true,
+      "kovyraska_0": true,
+      "medlak_0": true,
+      "multik_0": true,
+      "semenyc_0": true,
+      "serz_ivaj_0": true,
+      "serzant_hmaruk_0": true,
+      "serzant_ivajlov_0": true,
+      "supack_technician_banzaj_0": true,
+      "supack_technician_banzaj_fourth_0": true
+    },
+    {
+      "AllTechnicianNPC": true,
+      "Hors": true,
+      "Konder": true,
+      "Linza": true,
+      "LinzaM": true,
+      "PowerPlug_Pripyat": true,
+      "SerzEremeev": true,
+      "Stepsel": true,
+      "Surup": true,
+      "garpia_0": true,
+      "kovyraska_0": true,
+      "medlak_0": true,
+      "multik_0": true,
+      "semenyc_0": true,
+      "serz_ivaj_0": true,
+      "serzant_hmaruk_0": true,
+      "serzant_ivajlov_0": true,
+      "supack_technician_banzaj_fourth_0": true
+    },
+    {
+      "AllTechnicianNPC": true,
+      "Hors": true,
+      "Konder": true,
+      "PowerPlug_Pripyat": true,
+      "SerzEremeev": true,
+      "Stepsel": true,
+      "Surup": true,
+      "garpia_0": true,
+      "kovyraska_0": true,
+      "medlak_0": true,
+      "multik_0": true,
+      "semenyc_0": true,
+      "serz_ivaj_0": true,
+      "serzant_hmaruk_0": true,
+      "serzant_ivajlov_0": true,
+      "supack_technician_banzaj_fourth_0": true
+    },
+    {
+      "AllTechnicianNPC": true,
+      "PowerPlug_Pripyat": true,
+      "Surup": true,
+      "garpia_0": true,
+      "medlak_0": true,
+      "semenyc_0": true,
+      "serz_ivaj_0": true,
+      "serzant_hmaruk_0": true,
+      "serzant_ivajlov_0": true,
+      "supack_technician_banzaj_fourth_0": true
+    },
+    {
+      "AllTechnicianNPC": true,
+      "PowerPlug_Pripyat": true,
+      "garpia_0": true,
+      "medlak_0": true,
+      "serz_ivaj_0": true,
+      "supack_technician_banzaj_fourth_0": true
+    },
+    {
+      "Hors": true,
+      "Konder": true,
+      "Linza": true,
+      "LinzaM": true,
+      "PowerPlug_Pripyat": true,
+      "SerzEremeev": true,
+      "Stepsel": true,
+      "Surup": true,
+      "garpia_0": true,
+      "kovyraska_0": true,
+      "medlak_0": true,
+      "multik_0": true,
+      "semenyc_0": true,
+      "serz_ivaj_0": true,
+      "serzant_hmaruk_0": true,
+      "serzant_ivajlov_0": true,
+      "supack_technician_banzaj_fourth_0": true
+    },
+    {
+      "Hors": true,
+      "Konder": true,
+      "PowerPlug_Pripyat": true,
+      "SerzEremeev": true,
+      "Stepsel": true,
+      "Surup": true,
+      "garpia_0": true,
+      "kovyraska_0": true,
+      "medlak_0": true,
+      "multik_0": true,
+      "semenyc_0": true,
+      "serz_ivaj_0": true,
+      "serzant_hmaruk_0": true,
+      "serzant_ivajlov_0": true,
+      "supack_technician_banzaj_fourth_0": true
+    },
+    {
+      "PowerPlug_Pripyat": true,
+      "Surup": true,
+      "garpia_0": true,
+      "medlak_0": true,
+      "semenyc_0": true,
+      "serz_ivaj_0": true,
+      "serzant_hmaruk_0": true,
+      "serzant_ivajlov_0": true,
+      "supack_technician_banzaj_fourth_0": true
+    },
+    {
+      "PowerPlug_Pripyat": true,
+      "garpia_0": true,
+      "medlak_0": true,
+      "serz_ivaj_0": true,
+      "supack_technician_banzaj_fourth_0": true
+    }
+  ]
 }

@@ -758,8 +758,8 @@ def load_config():
 
 
 def validate(config):
-    if not re.fullmatch(r'[a-z0-9]+', config['weapon']):
-        raise RuntimeError(f'Weapon name "{config["weapon"]}" must be lower-case letters and digits only.')
+    if not re.fullmatch(r'[a-z0-9_]+', config['weapon']):
+        raise RuntimeError(f'Weapon name "{config["weapon"]}" must contain only lower-case letters, digits and underscores.')
     if not re.fullmatch(r'[A-Za-z0-9_]+', config['mod']):
         raise RuntimeError(f'Mod name "{config["mod"]}" is not valid.')
 

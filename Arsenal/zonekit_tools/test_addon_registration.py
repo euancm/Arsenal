@@ -179,6 +179,8 @@ class AddonRegistrationTests(unittest.TestCase):
                     config = setup_panel.build_config(bpy.context)
                     self.assertEqual(config['anim_tokens'], [preset['animation']])
                     self.assertEqual(config['mesh_tokens'], [preset['mesh']])
+                    self.assertTrue({entry['mesh'] for entry in preset['extra_parts']}
+                                    <= set(config['attachment_meshes']))
                     self.assertEqual(export_animation.static_category(bpy.context.scene), preset['category'])
                     self.assertFalse(config['dry_run'])
                     self.assertFalse(config['export_additive'])

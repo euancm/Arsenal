@@ -70,6 +70,28 @@ class SetupSelectionTests(unittest.TestCase):
         self.assertEqual(selection['skeletal_meshes'], [weapon + '/SK_gp37'])
         self.assertEqual(selection['static_meshes'], [parts + '/SM_wpn_gp3_SM_offset'])
 
+    def test_non_animmesh_default_parts_keep_their_configured_bones(self):
+        folder = '/Game/_Stalker_2/weapons/sturm_riffle/st_arev'
+        config = {'WeaponStaticMeshParts': {
+            '[0]': {'MeshPath': f"StaticMesh'{folder}/AnimMesh/SM_arev_base_SM_offset.SM_arev_base_SM_offset'",
+                    'SocketName': 'jnt_offset'},
+            '[1]': {'MeshPath': f"StaticMesh'{folder}/SM_Wpn_Arev_Handguard_01.SM_Wpn_Arev_Handguard_01'",
+                    'SocketName': 'jnt_offset'},
+            '[2]': {'MeshPath': f"StaticMesh'{folder}/SM_Wpn_Arev_Stock_01.SM_Wpn_Arev_Stock_01'",
+                    'SocketName': 'jnt_offset'},
+        }}
+        parts = templates.extra_parts(config)
+        self.assertEqual(parts, [
+            {'mesh': folder + '/SM_Wpn_Arev_Handguard_01', 'part': 'offset'},
+            {'mesh': folder + '/SM_Wpn_Arev_Stock_01', 'part': 'offset'},
+        ])
+        plan = setup.build_plan([], {
+            'anim_tokens': ['arev'], 'mesh_tokens': ['arev'], 'export_dir': 'EXPORT',
+            'mod': 'TestMod', 'weapon': 'test', 'attachment_meshes': [row['mesh'] for row in parts]})
+        self.assertEqual({package for package, _path in plan['exports']},
+                         {row['mesh'] for row in parts} | {setup.CHARACTER_MESH})
+        self.assertEqual(plan['copies'], [])
+
     def test_attachment_catalogue_includes_sights_pump_and_distinct_laser_mounts(self):
         attachments = {
             'Sight': {'AttachType': 'EAttachType::IronSight', 'IronSight': {'MeshArray': {
@@ -221,6 +243,27 @@ class SetupRecoveryTests(unittest.TestCase):
         self.run_recovery(config, plan, library)
         library.duplicate_asset.assert_called_once_with('/Game/New', '/TestMod/Gun')
         library.save_loaded_asset.assert_called_once_with(asset, False)
+
+    def test_replacement_asset_namespaces_recover_without_changing_the_generated_name(self):
+        for weapon in ('arsenal_vipermod_vipercustom', 'arsenal_viper_mod_vipercustom'):
+            with self.subTest(weapon=weapon):
+                config, plan, library, _asset = self.make()
+                config['weapon'] = weapon
+                target = '/TestMod/SK_' + weapon
+                plan['copies'][0] = ('/Game/New', '/TestMod/New', target)
+                self.assertIs(self.run_recovery(config, plan, library), plan)
+                library.duplicate_asset.assert_called_once_with('/Game/New', target)
+                self.assertEqual(config['weapon'], weapon)
+
+    def test_invalid_asset_names_stop_recovery_before_asset_access(self):
+        for weapon in ('', 'UpperCase', 'bad-name', 'bad/name', '../bad', 'bad name'):
+            with self.subTest(weapon=weapon):
+                config, plan, library, _asset = self.make()
+                config['weapon'] = weapon
+                with self.assertRaisesRegex(RuntimeError, 'Weapon name'):
+                    self.run_recovery(config, plan, library)
+                library.does_directory_exist.assert_not_called()
+                library.duplicate_asset.assert_not_called()
 
     def test_missing_donor_collection_stops_before_writes(self):
         config, plan, library, _asset = self.make()

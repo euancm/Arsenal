@@ -82,6 +82,18 @@ def trader(sid='RostokTraderSoviet_TradeItemGenerator', **kwargs):
 
 
 class DistributionTests(unittest.TestCase):
+    def test_replacement_preserves_native_weapon_distribution_and_can_stock_custom_attachments(self):
+        info = self.info(factions=[faction()], traders=[trader()])
+        info['cfg'].replace_base_weapon = True
+        info['sid'] = 'GunUDP_HG'
+        info['attachments'] = [{'sid': 'GunTest_Quiet', 'preinstalled': False}]
+        record = distribution.payload(info)
+        self.assertEqual(record['sid'], 'GunUDP_HG')
+        self.assertEqual(record['operations'], [])
+        self.assertEqual(record['trader_attachments'][0]['items'][0]['ItemPrototypeSID'], 'GunTest_Quiet')
+        info['cfg'].stock_custom_attachments = False
+        self.assertNotIn('trader_attachments', distribution.payload(info))
+
     def info(self, template='TemplatePistol', factions=(), traders=()):
         return {'cfg': SimpleNamespace(setup_template=template, npc_factions=list(factions),
                                        traders=list(traders), stock_custom_attachments=True),
@@ -111,6 +123,7 @@ class DistributionTests(unittest.TestCase):
         info['attachments'] = [
             {'sid': 'EN_GLaunch_1', 'existing_sid': 'EN_GLaunch_1'},
             {'sid': 'GunTest_Sights', 'preinstalled': True},
+            {'sid': 'GunTest_TechnicianPart', 'technician_only': True},
             {'sid': 'GunTest_Quiet', 'preinstalled': False}]
         record = distribution.payload(info)
         stocked = [item['ItemPrototypeSID'] for group in record['trader_attachments']

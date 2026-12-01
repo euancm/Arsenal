@@ -1102,11 +1102,15 @@ class ARSENAL_ExportAction(bpy.types.PropertyGroup):
     status: bpy.props.StringProperty()
 
 
-def weapon_name(scene):
-    """The weapon's file/folder name: its English display name, lowercased with only letters and digits."""
+def weapon_name(scene, *, namespaced=True):
+    """Derive asset names, or an unqualified project ID for stable generated CFG ownership."""
     for entry in scene.arsenal_cfg.texts:
         if entry.language == 'en':
-            return re.sub(r'[^a-z0-9]', '', entry.name.lower())
+            name = re.sub(r'[^a-z0-9]', '', entry.name.lower())
+            if name and namespaced and getattr(scene.arsenal_cfg, 'replace_base_weapon', False):
+                mod = re.sub(r'[^a-z0-9_]', '', scene.arsenal_export.unreal_mount.lower())
+                return f'arsenal_{mod}_{name}'
+            return name
     return ''
 
 
@@ -1190,12 +1194,12 @@ def _build_plans(context):
         try:
             if action.name.casefold() in ambiguous:
                 raise ValueError(f'Ambiguous donor files for "{action.name}"; remove duplicate donor exports')
-            if action.name.casefold() not in keys:
+            if action.name.casefold() not in keys and action.name.casefold() != 'inspect':
                 item.status = (f'{SKIPPED_STATUS}: "{action.name}" does not match an original animation. '
                                'Rename it to the original action name to export it')
                 continue
-            pair = pairs_by_key[action.name.casefold()]
-            if importer.is_variant_pair(pair) and action.get(importer.PAIR_RECORD) != importer.pair_record(pair):
+            pair = pairs_by_key.get(action.name.casefold())
+            if pair and importer.is_variant_pair(pair) and action.get(importer.PAIR_RECORD) != importer.pair_record(pair):
                 # Older imports baked this clip against an idle stand-in for the other half.
                 item.status = (f'{SKIPPED_STATUS}: "{action.name}" now pairs {importer.pair_record(pair)}; '
                                'delete this action, then import and retarget the animation again to export it')
@@ -1203,6 +1207,8 @@ def _build_plans(context):
             outputs, status = plan_export(
                 item.name, '', '', pairs,
                 old_name, new_name, output_root, library_root)
+            if action.name.casefold() == 'inspect' and any(target is None for _kind, _donor, target in outputs):
+                raise ValueError('Inspect requires a complete player and weapon donor pair.')
             for _kind, _template, target in outputs:
                 if target is not None:
                     normalized = os.path.normcase(os.path.abspath(target))
@@ -1320,8 +1326,11 @@ def _report_animation(operator, context, result):
         report(operator, {'WARNING'}, f'{item.name}: {item.status}')
     kept = f', {unchanged} unchanged and kept' if unchanged else ''
     ignored = f', {len(skipped)} skipped' if skipped else ''
-    return (f'{len(written)} animation files for {count - len(failures)} actions '
-            f'({len(failures)} failed{kept}{ignored})', bool(failures))
+    processed = count - len(skipped)
+    fresh = max(0, processed - unchanged)
+    return (f'{len(written)} animation files for {count} actions '
+            f'({fresh} freshly exported, {unchanged} unchanged (cache hit), '
+            f'{len(skipped)} skipped, {len(failures)} failed)', bool(failures))
 
 
 def _report_static(operator, result):
@@ -1355,6 +1364,11 @@ class ARSENAL_OT_ExportAllRun(bpy.types.Operator):
                 cfg_info['world_mesh'].split("'")[1].split('.')[0])
             from . import scope_reticles
             scope_reticles.check_reticles(cfg_info)
+            from . import inventory_images, weapon_upgrades
+            preflight_errors = inventory_images.check_export_images(cfg_info)
+            preflight_errors.extend(weapon_upgrades.check_export_images(cfg_info))
+            if preflight_errors:
+                raise RuntimeError('Export preflight blocked: ' + ' '.join(preflight_errors))
             for problem in export_check.name_warnings(cfg_info):
                 report(self, {'WARNING'}, problem)
                 warn = True

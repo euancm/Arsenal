@@ -434,7 +434,8 @@ def trader_lines(info):
 
 
 def payload(info):
-    text = '\n'.join(trader_lines(info) + npc_lines(info))
+    text = '' if getattr(info['cfg'], 'replace_base_weapon', False) else '\n'.join(
+        trader_lines(info) + npc_lines(info))
     record = distribution_compose.record_from_text(
         info['mod'], info['weapon_id'], text, DEFAULTS, info['sid'])
     if not info['cfg'].stock_custom_attachments:
@@ -443,7 +444,8 @@ def payload(info):
             for magazine in info['magazines']
             if not magazine['preinstalled'] and not magazine.get('existing_sid')]
     sids.extend(item['sid'] for item in info['attachments']
-                if not item.get('existing_sid') and not item.get('preinstalled'))
+                if not item.get('existing_sid') and not item.get('preinstalled')
+                and not item.get('technician_only'))
     for sid in sids:
         distribution_compose.identifier(sid)
     if len(set(sids)) != len(sids):

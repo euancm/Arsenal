@@ -5,8 +5,8 @@ The **5. Export** panel turns the actions on the Rigify rig back into STALKER 2 
 ## Steps
 
 1. Select the generated rig (the one with the hidden retarget backup).
-2. Enter the weapon's English **Name** (4. Create Your Custom Weapon > Name & Description); file names use its lowercase letters and digits, e.g. "Cool Pistol" becomes `coolpistol`. Enter **Mod Name** in **1. Set Up**. The working folder supplies the default **Output Folder**, which can still be changed in Export.
-3. Keep each edited or replacement action's original name. Actions whose names match no donor animation are skipped with a warning (and listed as skipped in the summary); duplicate destinations and ambiguous donor files block export. New weapon features are outside this workflow.
+2. Enter the weapon's English **Name** (4. Create Your Custom Weapon > Name & Description); normal file names use its lowercase letters and digits, e.g. "Cool Pistol" becomes `coolpistol`. Enter **Mod Name** in **1. Set Up**. To modify the selected vanilla item, enable **Weapon > Replace Base Weapon**: assets use `arsenal_<mod>_<name>` instead, while the item keeps its vanilla SID. See [replacement scope and setup](cfg_export.md#replacing-a-vanilla-weapon). The working folder supplies the default **Output Folder**, which can still be changed in Export.
+3. Keep each edited or replacement action's original name. The supported exception is a new [`inspect` action](#pp-weapon-framework-inspect). Other names without a donor animation are skipped with a warning (and listed as skipped in the summary); duplicate destinations and ambiguous donor files block export.
 4. Press **Export All**. Checks run automatically; there is no Refresh, All/None list, Template/Folder override or separate Validate step. Old saved action selections/overrides are ignored.
 
 The template supplies the weapon category and original animation folders. All matching rig
@@ -45,6 +45,73 @@ progress dialog while it exports files, and you can cancel it there; nothing has
 the mod at that point. The import script shows a progress dialog for each stage. Both scripts log
 the Arsenal version that generated them. The setup script exports the textured player body last,
 after your mod's assets are saved.
+
+## PP Weapon Framework inspect
+
+Author an action named **`inspect`** on the generated rig, keying both hands and weapon
+controls as required. Start and finish near the idle pose for smooth blending. Keep a
+complete player/weapon `idle` donor pair in the original library: Arsenal uses it for the
+export skeletons, not for the inspect motion. No donor inspect clip is needed.
+
+Run **Export All**, then run its **newly generated importer** in ZoneKit. There is no
+additional Blender checkbox or manual montage/AnimCollection wiring. The experimental
+native magazine **Inspect** option is unrelated and is not required.
+
+The importer requires a current PP Weapon Framework source plugin with inspect support
+and declares the framework dependency even when the weapon has no structural attachments.
+It creates two mod-owned, single-sequence montages:
+
+- Player: `MG_fp_<weapon>_inspect`, in the matching player animation folder's `Unique`
+  subfolder, using `MainActionSlot`.
+- Weapon: `MG_<weapon>_fp_inspect`, in the weapon AnimBP folder's
+  `AnimSequences/fp/Unique` subfolder, using `DefaultSlot`.
+
+These are the names and locations the framework resolves from the weapon's AnimBP.
+Arsenal creates fresh montages rather than copying draw/fire notifies. Re-import rebuilds
+Arsenal-generated inspect montages to follow the current sequences and durations. Do not
+edit those generated montages manually. A conflicting authored montage is reported rather
+than overwritten. Removing the action does not delete previously generated inspect assets.
+
+The framework supplies inspect input, availability checks and interruption handling;
+Arsenal does not install a second input implementation. Activate the framework in game
+and use its configured inspect binding. Package and **Prepare Release** as usual.
+Preview and gameplay-test the new animation, including aiming/firing/reloading interruptions;
+successful asset generation alone does not establish runtime acceptance.
+
+## Preparing the packaged mod
+
+Run the latest generated importer in ZoneKit. It creates **prepare_release.py** in the
+mod's **Arsenal** folder. Use ZoneKit's **Package Mod**, wait for successful completion,
+then run `py "<full path to Arsenal/prepare_release.py>"` in ZoneKit's Python bar, or open
+that generated file in Blender's Text Editor and choose **Run Script**. No `.cmd` file is
+needed. It creates and verifies a separate release copy without changing
+your editor settings or original packages. Install/distribute the files from the folder it
+opens; do not install both the old editor-mode package and the prepared copy.
+See [release preparation and framework requirements](cfg_export.md#preparing-a-release-package).
+
+## Updating old canted-aim actions
+
+Character-only canted/offset-aim imports now compose the idle weapon under the animated
+character weapon carrier. Previously the hands moved while the weapon stayed at idle.
+The idle weapon remains a preview/baking stand-in: export still writes only the character
+FBX, not a replacement weapon idle.
+
+**Reloading the add-on does not change actions already baked into a saved project.**
+Regenerate the affected actions with **Import Weapon**, then **Retarget Animation**, in
+a separate new scene using the same donor and existing **ZoneKit Export** folder. For AK74:
+
+- `Idle_IdleToOffsetAim_01`
+- `Idle_OffsetAim-Idle_01`
+- `Idle_OffsetAimToIdle_01`
+
+For an existing edited project, keep a backup. Rename the old clips with a suffix such as
+`__BeforeCantedFix` and give them a fake user (the shield icon) to retain them. Append only
+the regenerated actions from the separate saved project, keeping the corrected actions'
+exact original names; export matches those names, not an appended `.001` variant.
+Select the corrected action in the Action Editor to preview it. Review/reapply any edits
+you made to those clips; do not delete edited actions or rebuild your existing scene in place.
+Other actions and custom meshes do not need replacing. Export skips the renamed backups.
+Then **Export All**, run its fresh ZoneKit importer and repackage. Native donor files are unchanged.
 
 ## Keeping edited animations correct on export
 
@@ -151,9 +218,8 @@ does not generate a new import script. Successfully written FBXs and older files
 in the output folder; do not run an old import script or package those files as a successful export.
 Fix every reported action, then export again.
 
-Failed actions show **Export failed** and the reason in their export-list status instead of
-the earlier template-validation status. The error popup includes each failed action's
-reason, and the system console prints the error and traceback when the failure occurs.
+The error popup names each failed action and its reason; the system console includes
+the traceback. There is no separate action-selection/status panel to maintain.
 
 Hip-fire recovery (`shoot_end`) and aimed-fire recovery (`shoot_aim_end`) are separate actions.
 Repairing keys in one does not repair the other. If only aimed recovery throws the elbow out,
@@ -176,37 +242,54 @@ the part names. The weapon category is inferred from the selected template, not 
 - Every mesh bound to the weapon rig (parented to it, or with an Armature modifier pointing at it) is exported.
 - The **main weapon mesh** is the one weighted to the most weapon bones. Its object name is the weapon name (`e9`), and it is split per bone: each face goes to the bone with the highest summed vertex weight, and the file is `SM_wpn_e9_SM_<joint>` (for example `Weapon` → `jnt_offset` → `SM_wpn_e9_SM_offset`). Bones with no faces are skipped with a warning.
 - If the main mesh still has the template's name (`udp`), the custom weapon name supplies its export namespace instead (`coolpistol`). The object itself is not renamed. Keeping the retail folder/file names would make ZoneKit classify those assets as overrides, replacing UDP and its unique variants. Artist-assigned custom mesh names are still respected. The CFG and import manifest use the same resolved name.
+- In **Replace Base Weapon** mode, all static meshes use the mod-qualified replacement namespace
+  regardless of the main object's name. Replacement is implemented by patching the selected item
+  to reference those assets, not by shadowing retail mesh or animation packages.
 - **Every other mesh** is exported whole as `SM_wpn_<weapon>_SM_<object name>`, for example a separate mesh called `magazine_full` gives `SM_wpn_e9_SM_magazine_full`. Its origin is the head of the mapped bone with the most weight on it. Use this for variants such as full and empty magazines: separate the mesh, keep the same Armature modifier and vertex group.
 - Attachment names drop an existing `SM_` prefix and Blender's `.001` suffix, and replace a
   standalone donor token with the weapon namespace. For example, `SM_pt_udp_mag_full.001`
   becomes `SM_wpn_e9_SM_pt_e9_mag_full`, not a doubled-prefix or donor-named asset.
 - Object names must be unique after naming; collisions block Export All.
-- Meshes are taken from the rest pose, so the current pose does not matter.
+- First-person `AnimMesh` pieces are taken from the rest pose, so the current pose does not matter.
 - Bone-mounted parts use their bone head as origin (translation only). Custom socket-mounted
   attachments use the socket's full local frame, including rotation.
 
 ### World model
 
-The same button also writes the non-animated world model into the parent folder of `AnimMesh`: `<output>/_Stalker_2/weapons/<category>/p_<weapon>/SM_<weapon>.FBX` for the whole main mesh (not split per bone), and `SM_<weapon>_<object name>.FBX` for every other mesh (for example `SM_e9_magazine_full.FBX`). These are all positioned relative to the head of the `Weapon` root bone, so the assembled parts stay aligned with each other.
+The same button also writes the non-animated world model into the parent folder of `AnimMesh`: `<output>/_Stalker_2/weapons/<category>/p_<weapon>/SM_<weapon>.FBX` for the whole main mesh (not split per bone), and `SM_<weapon>_<object name>.FBX` for every other mesh (for example `SM_e9_magazine_full.FBX`). Geometry and mounts use the **first frame of the retargeted idle action**, normalised into the `Weapon` root's reference space. Idle weapon/player carrier motion is removed, but local part movement is retained. An offset magazine rest pose is not baked into the world model.
+
+Export requires one unambiguous retargeted idle action, preferring this rig's action slots
+and a canonical `idle` where present. Missing/ambiguous idle blocks Export All in preflight;
+import/retarget idle or rename spare idle variants. Sampling restores the selected action,
+slot, frame/subframe, pose position, pose channels and NLA setting. It does not change rig
+rest data or first-person animation. Static outputs are rebuilt on export, so editing idle
+updates the world geometry and mounts even when unchanged animation FBXs use the cache.
 
 World models exclude bullet and shell geometry. Separate meshes weighted only to mapped `bullet` / `shell` joints are omitted; faces embedded in the main weapon or an attachment are removed when their highest summed vertex weight belongs to one of those joints. Keep ammunition weighted to the correct mapped joint. Magazines and other weapon parts remain, and the first-person `AnimMesh` exports still include ammunition for animations.
 
 Installed magazines use their bone-local `AnimMesh` meshes, including when referencing an
 existing magazine SID shared by several weapons. The importer automatically creates the
 matching magazine mount sockets on the main world static mesh. Their positions come from
-the mapped bone heads relative to the world model's root, in the same rest-pose coordinate
-space as the static exports. No trial-and-error magazine offset is needed. A missing world
+the mapped bone frames at idle relative to the world model's root, including the rotation
+needed to reuse the existing bone-local mesh. No trial-and-error magazine offset is needed. A missing world
 mount previously left the magazine at the weapon origin, making it protrude above the body.
 This fix changes neither first-person animation nor shared magazine geometry.
 
 Scopes, silencers and other configured attachments also need mounts on the world static mesh,
 including **Reference Existing** items. Export now includes these sockets, with their full
-rest-pose position and rotation converted into the world model's root-relative space.
+idle-pose position and rotation converted into the world model's root-relative space.
 They follow the same socket-marker edits and **Use Edits** setting as the first-person model.
 Missing markers block Export All before writing files; use **Refresh Weapon Sockets** to restore
 them. Do not offset the attachment geometry to compensate for a missing world mount: that would
 break its first-person placement. The importer changes only the mod-owned world mesh, not shared
 attachment assets or base-game skeletons.
+
+Mod-owned attachments and magazines explicitly bind `MeshInWorldPrototypeSID` to their
+socket/bone-local mesh prototypes; first-person geometry is shared, not offset a second time.
+Configured attachment sockets take precedence over old vertex bindings when assembling a
+world preview. Variants remain separate rather than being permanently merged into the body.
+Referenced items keep their owner's world representation. Actual in-game default/upgrade
+component spawning and composed inventory icons still require acceptance for the chosen donor.
 
 After updating the add-on, **Export All**, run the newly generated importer and repackage.
 Previously generated import scripts do not contain the world-socket fix. Repeat for each
@@ -253,6 +336,8 @@ The importer rejects both planned static-mesh package collisions with `/Game` an
 static meshes still present in the mod. Re-exporting under a new name does not remove previously
 imported assets: back up and archive the old **mod-owned** packages outside `Content` before importing
 again. Do not delete or check out the corresponding base-game assets.
+This protection also applies in **Replace Base Weapon** mode; only its selected vanilla item
+CFG is patched intentionally. Regenerate with **Export All** after changing modes.
 
 ### Additive playback and handoff
 
@@ -292,8 +377,8 @@ Until then, export skips them with a warning.
 
 The donor's offset (canted) aim clips have no weapon half and still hold the donor's FK arms, so the left hand
 slides along the weapon and ends at the donor's grip, not yours. To fix this, select the rig in Pose Mode, make
-`IdleToOffsetAim_01`, `OffsetAim-Idle_01` and `OffsetAimToIdle_01` active in turn, and run **Animation Tools >
-Copy Hand Grip** with `idle_aim` as the source. This replaces the arm's IK channels with constant keys copied from
+`IdleToOffsetAim_01`, `OffsetAim-Idle_01` and `OffsetAimToIdle_01` active in turn, and use
+**F3 > Copy Hand Grip** with `idle_aim` as the source. This replaces the arm's IK channels with constant keys copied from
 the source's first frame. The IK hand follows the weapon, so the hand stays at your aimed grip while the weapon
 cants. Then export again.
 
@@ -344,7 +429,9 @@ scripts can recover this setup if copies are missing. Montage slot tracks are no
 through editor Python: the embedded reference patcher changes the mod copies' package name
 tables while preserving slots, sections, timing and notifies. The importer updates the
 `AnimCollection` and reports montages still referencing template sequences. Resolve those
-warnings before packaging; do not rebuild montages or modify the shared `/Game` originals.
+warnings before packaging; do not rebuild donor montages or modify the shared `/Game` originals.
+The new, clean [inspect montages](#pp-weapon-framework-inspect) are a separate generated
+asset type, not a reconstruction of an existing donor montage.
 
 The collection's `Reloading`, `OneHandReloading` (used while holding a detector),
 and `AttachingBySID` magazine keys are **replaced**, not duplicated. A normal

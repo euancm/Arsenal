@@ -7,24 +7,31 @@ The bundled template contains three artist-authored cameras, four sun lamps, sky
 ## Render previews
 
 - **Weapon** has **Inventory image** and **Upgrade image** previews.
+  Rendering either weapon image also creates any missing preinstalled magazine and
+  attachment layers for that image family. Existing component artwork is kept.
+  A referenced default magazine is automatically opted into weapon-specific layers,
+  including when its saved images already exist.
 - Select a magazine under **Ammo & Magazines** for its corresponding component-layer previews.
-- **Reference Existing Magazine** hides its image controls and skips its saved
-  image selections during export; images come from the owning item. Unchecking
-  the option restores the previous selections.
+- **Reference Existing Magazine** normally hides image controls and skips saved
+  selections. Optionally enable **Weapon-specific Image Layers**, select its **Preview Full
+  Mesh**, and render inventory/upgrade overlays aligned to this weapon. This does not copy
+  the magazine's meshes or replace its owning item's standalone icon.
 - A magazine without **Preinstalled** also has a **Standalone inventory image** preview.
-- Custom attachments under **Attachments & Upgrades** have component-layer and standalone previews too.
+- Custom attachments under **Attachments & Upgrades > Attachments > Visual Setup > Images**
+  have component-layer and standalone previews too. **Technician-installed Only** entries have
+  weapon layers only; their saved standalone images are retained but ignored by preflight/export.
   Custom iron sights render both meshes together.
 - **Reference Existing** attachments (for example a game scope) have **Inventory image** and
   **Upgrade image** previews, because those layers show the item on this weapon. They have no
   standalone preview: the attachment's own icon still comes from the game. Without an inventory
   layer, the compatible-attachment entry has an empty `WeaponSpecificIcon` and export warns.
   No replacement attachment meshes or textures are exported.
-- **Render All Attachment Images** (below the attachment list) renders the **Inventory image**
+- **Render All Attachment Images** (in **Visual Setup > Images**) renders the **Inventory image**
   and **Upgrade image** of every listed attachment, custom or referenced, in one go, replacing
   their current images. Attachments without a mesh in the weapon scene are skipped with a
   warning. Standalone images and stock silencer/laser layers are not included; render those
   individually. Cancelling a render stops the batch but keeps the images already rendered.
-- Enabled stock silencers/lasers have **Stock silencer/laser image layers** in that panel.
+- Enabled stock silencers/lasers have preview layers under **Advanced Editing > Built-in Attachment Layers**.
   Select a **Preview Mesh** and render their inventory/upgrade layers with the same cameras
   as the weapon, or use **Select Image** for already aligned artwork. This mesh is used
   only for the preview; it does not change the attachment's SID, in-game mesh or behavior.
@@ -34,6 +41,18 @@ The bundled template contains three artist-authored cameras, four sun lamps, sky
 - **Select Image** uses an existing image from your computer instead of rendering. It creates an independent RGBA copy, resizes it to this preview's canvas size and packs it with a thumbnail. The original file and other Blender image users are not changed. Selected images use the same export and CFG references as rendered images. A failed selection keeps the previous preview.
 
 The weapon images contain the body without magazines or optional accessory meshes. Magazine layer images contain the selected full magazine, with the weapon body rendered as a **holdout**: portions behind the weapon become transparent instead of showing through it. Custom accessory layers also use the preinstalled full magazine as a holdout. This only changes temporary snapshot material slots, not the weapon's materials. Standalone images omit the holdouts so the complete attachment is visible. Empty magazines, ammunition, character meshes and control shapes are not rendered.
+
+**Preinstalled parts are separate layers too.** Generated preinstalled entries no longer
+mark these layers hidden in inventory, and the render-scene assembly shows the preinstalled
+parts rather than every optional variant. The base image still excludes replaceable parts:
+do not paint their silhouettes permanently into it. Render the weapon to create missing
+default layers, render each replacement, then configure the native part-hiding relationships
+under **Replaces / Hides**. Existing default layers are not refreshed by rendering the body;
+render those separately after changing their geometry or camera framing. **Render All
+Attachment Images** refreshes attachment layers, but not magazines. Export All reuses
+the saved images and does not render them. The Viper test still reports first-person
+replacement overlap and a handguard silhouette remaining in the technician image; those
+runtime issues are not accepted as fixed merely because the hide lists export.
 
 Weapon and component **Inventory image** canvases use the size of the bundled template for
 the weapon type:
@@ -77,11 +96,18 @@ visible in the viewport; they are not rendered. They follow the weapon template:
 replaced when the template changes. A camera that already has your own background image is left
 alone, and the add-on guide is removed from it.
 
-The Standard and Upgrade cameras are not reframed automatically. New scenes retain the template's exact positions, angles, lens and clipping settings, and initially show the preinstalled magazine.
+The Standard and Upgrade cameras are not reframed automatically. New scenes retain the template's exact positions, angles, lens and clipping settings, and initially show the preinstalled magazine and attachment previews.
 
 The add-on assigns the three cameras internally; there are no camera-selection inputs. Existing A/B preview scenes migrate on their next render: the new named cameras are loaded from the clean template unless already present in that scene. Existing cameras with these new names keep their edits. Former camera objects, lighting and compositor edits are left untouched. The new assignments replace the A/B assignments; re-render old previews to use the updated cameras. Subsequent renders preserve camera edits.
 
-Every render automatically refreshes independent rest-pose mesh copies from the edited weapon, without changing your animation, rig pose, frame, visibility or production render settings. Materials remain shared so material edits are reflected in the previews. Geometry refresh does not reset cameras, lights or compositor edits.
+Every render automatically refreshes independent mesh copies from the edited weapon,
+without changing your animation, rig pose, frame, visibility or production render settings.
+By default these are rest-pose snapshots, so importing a weapon does not require retargeting
+first. After retargeting, optionally enable **Weapon > Render Geometry from Idle** when
+magazines or parts have an offset rest pose. All layers then use the first idle frame with
+the weapon root fixed, matching world-model assembly; the production rest pose is unchanged.
+Re-render every layer after changing this option. Materials remain shared so material edits
+are reflected in the previews. Geometry refresh does not reset cameras, lights or compositor edits.
 
 Inventory and upgrade layers must stay aligned. To change their framing, move the Standard or Upgrade camera, never for a single layer, and re-render every image in that family. Custom iron sights frame front and rear sights together in their standalone image, so the two parts can end up at opposite edges.
 
@@ -93,7 +119,7 @@ align the artwork or remove an opaque background.
 
 ## Export to ZoneKit
 
-**Export All** writes the rendered images as RGBA PNGs under `UI/Arsenal/<WeaponID>/` in the output folder. It adds only currently assigned images to the generated import manifest; clearing a preview stops referencing it even if an old PNG remains on disk. Images with obsolete dimensions must be re-rendered before export. Export does not render automatically.
+**Export All** writes the rendered images as RGBA PNGs under `UI/Arsenal/<WeaponID>/` in the output folder. It adds only currently assigned images to the generated import manifest; clearing a preview stops referencing it even if an old PNG remains on disk. Images with obsolete dimensions block Export All in preflight before animation export starts. Export does not render automatically. Referenced existing magazines do not require their own rendered meshes or images.
 
 Run the freshly generated import script in ZoneKit. Images are imported into the mod's own content mount at `/<Mod>/UI/Arsenal/<WeaponID>/`, with UI compression, sRGB, no mipmaps and no virtual-texture streaming. Re-running the importer replaces these generated image assets. No shared base-game textures are modified.
 
@@ -112,8 +138,9 @@ exporting it. Re-render all layers after camera edits, regenerate the import scr
 Large upgrade layers are exported and imported as UI textures too, using the game's paired
 texture naming: `T_inv_w_<WeaponID>_<component>` for inventory and the same name with `_upgrade`
 appended for the large layer. Standalone icons use `T_inv_icon_<WeaponID>_<component>`.
-The UDP inventory/upgrade pairs were checked in ZoneKit's asset registry; in-game lookup for a
-new custom weapon still needs verification. These layers are not the small
+Inventory/upgrade composition has been confirmed in earlier weapon tests, but Viper's
+default/replacement layers and wider donor canvases still need separate acceptance.
+These layers are not the small
 `UpgradePrototypes.Image` module illustrations. The importer does not edit a shared upgrade-screen
 widget or the shared `DT_UpgradesSettings` asset.
 

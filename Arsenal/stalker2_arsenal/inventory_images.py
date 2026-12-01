@@ -53,6 +53,10 @@ def attachment_objects(source):
 
 
 class ARSENAL_InventoryProps(bpy.types.PropertyGroup):
+    use_idle_pose: bpy.props.BoolProperty(
+        name='Render Geometry from Idle',
+        description='Use the first retargeted idle frame for all image layers, keeping the weapon root '
+                    'fixed; enable after retargeting when magazines or parts are offset in the rest pose')
     camera_layout: bpy.props.IntProperty(default=0)
     source_scene: bpy.props.PointerProperty(type=bpy.types.Scene)
     render_scene: bpy.props.PointerProperty(type=bpy.types.Scene)
@@ -160,6 +164,7 @@ def ensure_scene(context, source):
         if existing.arsenal_inventory.camera_layout < CAMERA_LAYOUT:
             migrate_cameras(existing)
         apply_template_backgrounds(existing)
+        apply_studio_settings(existing)
         return existing
     if not os.path.isfile(TEMPLATE):
         raise RuntimeError(f'Bundled inventory template is missing: {TEMPLATE}')
@@ -184,6 +189,7 @@ def ensure_scene(context, source):
     sync_geometry(context, source, objects=objects, joints=joints)
     default_view(scene)
     apply_template_backgrounds(scene)
+    apply_studio_settings(scene)
     return scene
 
 
@@ -254,6 +260,36 @@ def migrate_cameras(scene):
     state.camera_layout = CAMERA_LAYOUT
 
 
+def apply_studio_settings(scene):
+    """Apply the current inventory/upgrade render-studio defaults without replacing user-authored cameras."""
+    state = scene.arsenal_inventory
+    upgrade = getattr(state, 'upgrade_camera', None)
+    if upgrade is not None:
+        upgrade.data.clip_end = 80000.0
+    world = scene.world
+    if world and world.use_nodes:
+        for node in world.node_tree.nodes:
+            if node.bl_idname == 'ShaderNodeBackground' and 'Strength' in node.inputs:
+                node.inputs['Strength'].default_value = 0.002
+    inventory_sun = 0.2
+    upgrade_sun = 5.0
+    for obj in scene.objects:
+        if obj.type != 'LIGHT' or not obj.name.startswith('Sun_Arsenal'):
+            continue
+        obj.data.energy = upgrade_sun if obj.name == 'Sun_ArsenalUpgrade' else inventory_sun
+    node_tree = scene.compositing_node_group
+    for node in node_tree.nodes:
+        if node.type == 'BRIGHT_CONTRAST':
+            node.inputs['Bright'].default_value = 1.0
+            node.inputs['Contrast'].default_value = 1.0
+        elif node.type == 'UNSHARP_MASK':
+            if 'Threshold' in node.inputs:
+                node.inputs['Threshold'].default_value = 0.1
+        elif node.type == 'FILTER':
+            if 'Size' in node.inputs:
+                node.inputs['Size'].default_value = 0.1
+
+
 def image_asset(info, token, family):
     prefix = 'T_inv_icon' if family == 'standalone' else 'T_inv_w'
     suffix = '_upgrade' if family == 'upgrade' else ''
@@ -265,11 +301,13 @@ def export_images(info):
 
     every = ('inventory', 'upgrade', 'standalone')
     targets = [(info['cfg'], 'body', info['sid'], every)]
-    targets += [(item['settings'], f'Mag{item["name"]}', f'Gun{info["weapon_id"]}_Mag{item["name"]}', every)
-                for item in info['magazines'] if item.get('settings') and not item.get('existing_sid')]
+    targets += [(item['settings'], f'Mag{item["name"]}', item.get('existing_sid') or
+                 f'Gun{info["weapon_id"]}_Mag{item["name"]}', every[:2] if item.get('existing_sid') else every)
+                for item in info['magazines'] if item.get('settings') and (
+                    not item.get('existing_sid') or item['settings'].weapon_image_layers)]
     # Referenced attachments still need weapon-specific layers; their owner supplies the standalone icon.
     targets += [(item['settings'], f'Attach{item["name"]}', item['sid'],
-                 every[:2] if item.get('existing_sid') else every)
+                 every[:2] if item.get('existing_sid') or item.get('technician_only') else every)
                 for item in info.get('attachments', []) if item.get('settings')]
     targets += [(settings, f'Stock{kind.title()}', sid, every[:2])
                 for kind, sid, settings in stock_attachments(info['cfg'])]
@@ -293,6 +331,34 @@ def export_images(info):
     return entries
 
 
+def check_export_images(info):
+    """Preflight every required inventory/upgrade image before animation export starts."""
+    every = ('inventory', 'upgrade', 'standalone')
+    targets = [(info['cfg'], 'body', info['sid'], every)]
+    targets += [(item['settings'], f'Mag{item["name"]}', item.get('existing_sid') or
+                 f'Gun{info["weapon_id"]}_Mag{item["name"]}', every[:2] if item.get('existing_sid') else every)
+                for item in info['magazines'] if item.get('settings') and (
+                    not item.get('existing_sid') or item['settings'].weapon_image_layers)]
+    targets += [(item['settings'], f'Attach{item["name"]}', item['sid'],
+                 every[:2] if item.get('existing_sid') or item.get('technician_only') else every)
+                for item in info.get('attachments', []) if item.get('settings')]
+    targets += [(settings, f'Stock{kind.title()}', sid, every[:2])
+                for kind, sid, settings in stock_attachments(info['cfg'])]
+    problems = []
+    for settings, token, _sid, families in targets:
+        for family in families:
+            image = getattr(settings, f'{family}_image', None)
+            if image is None or (family == 'standalone' and (
+                    token == 'body' or getattr(settings, 'preinstalled', False))):
+                continue
+            size = canvas_size(info['cfg'], family, settings)
+            if tuple(image.size) != size or image.channels != 4:
+                problems.append(
+                    f'Re-render {token} {family}: expected {size} RGBA pixels, '
+                    f'got {tuple(image.size)} with {image.channels} channels.')
+    return problems
+
+
 def sync_geometry(context, source, *, objects=None, joints=None):
     from . import export_static_mesh, weapon_sockets
 
@@ -301,6 +367,19 @@ def sync_geometry(context, source, *, objects=None, joints=None):
         raise RuntimeError('Create the inventory scene before synchronising geometry.')
     if objects is None:
         objects, joints = weapon_sources(context, source)
+    reference = None
+    sockets = {}
+    if source.arsenal_inventory.use_idle_pose:
+        from . import export_animation
+        with context.temp_override(scene=source, view_layer=source.view_layers[0]):
+            rig, backup = export_animation.find_export_rig(context)
+            if rig is None:
+                raise RuntimeError('Render Geometry from Idle requires a retargeted weapon rig.')
+            reference = export_static_mesh.world_reference(source, rig, backup)
+            reference['root'] = reference['inventory_root']
+            sockets = export_static_mesh.attachment_socket_markers(source, rig)
+    source.view_layers[0].update()
+    rest_matrices = {obj: weapon_sockets.preview_rest_matrix(obj) for obj in objects}
     collection = scene.arsenal_inventory.geometry
     fresh = []
     try:
@@ -312,7 +391,7 @@ def sync_geometry(context, source, *, objects=None, joints=None):
             clone.animation_data_clear()
             clone.parent = None
             clone.constraints.clear()
-            clone.matrix_world = weapon_sockets.preview_rest_matrix(obj)
+            clone.matrix_world = rest_matrices[obj]
             for modifier in list(clone.modifiers):
                 if modifier.type == 'ARMATURE':
                     clone.modifiers.remove(modifier)
@@ -322,6 +401,16 @@ def sync_geometry(context, source, *, objects=None, joints=None):
             mesh = bmesh.new()
             try:
                 mesh.from_mesh(clone.data)
+                if reference is not None:
+                    world = rest_matrices[obj]
+                    inverse = world.inverted()
+                    names = {group.index: group.name for group in obj.vertex_groups}
+                    deform = mesh.verts.layers.deform.active
+                    for vertex in mesh.verts:
+                        weights = [(names[index], weight) for index, weight in vertex[deform].items()
+                                   if index in names] if deform else []
+                        vertex.co = inverse @ export_static_mesh.posed_vertex(
+                            reference, obj, vertex.co, weights, world, socket=sockets.get(obj))
                 owners = export_static_mesh.face_bones(mesh, obj, joints)
                 bmesh.ops.delete(mesh, geom=[
                     face for face in mesh.faces if face.index in owners
@@ -474,12 +563,15 @@ def default_view(scene):
     magazines = {obj for item in source.arsenal_cfg.magazines
                  for obj in (item.full_object, item.empty_object) if obj}
     attachments = attachment_objects(source)
+    installed = {obj for item in source.arsenal_cfg.attachments if item.preinstalled
+                 for obj in (item.mesh_object, item.front_object) if obj}
     default = next((item.full_object for item in source.arsenal_cfg.magazines if item.preinstalled), None)
     scene.camera = state.inventory_camera
     scene.render.resolution_x, scene.render.resolution_y = canvas_size(source_scene(scene).arsenal_cfg, 'inventory')
     for obj in state.geometry.objects:
         original = obj.get('arsenal_inventory_source')
-        obj.hide_render = original in attachments or (original in magazines and original != default)
+        obj.hide_render = (original in attachments and original not in installed
+                           or original in magazines and original != default)
     scene.view_layers[LAYER_NAME].update()
 
 
@@ -496,6 +588,8 @@ def image_target(source, magazine_index, family, attachment_index=-1, stock_atta
         item = source.arsenal_cfg.attachments[attachment_index]
         if item.use_existing and family == 'standalone':
             raise RuntimeError('Referenced attachments use the standalone image of their owning item.')
+        if getattr(item, 'technician_only', False) and family == 'standalone':
+            raise RuntimeError('Technician-only parts use weapon layers, not a standalone inventory image.')
         return item, f'{family}_image'
     if magazine_index < 0:
         if family == 'standalone':
@@ -504,8 +598,9 @@ def image_target(source, magazine_index, family, attachment_index=-1, stock_atta
     if not 0 <= magazine_index < len(source.arsenal_cfg.magazines):
         raise RuntimeError('Select a magazine first.')
     item = source.arsenal_cfg.magazines[magazine_index]
-    if item.use_existing:
-        raise RuntimeError('Existing magazine images are supplied by the owning mod.')
+    if item.use_existing and (not item.weapon_image_layers or family == 'standalone'):
+        raise RuntimeError('Enable Weapon-specific Image Layers for aligned overlays; '
+                           'standalone magazine images remain supplied by the owning mod.')
     if family == 'standalone' and item.preinstalled:
         raise RuntimeError('Preinstalled magazines do not need a standalone inventory image.')
     return item, f'{family}_image'
@@ -686,6 +781,7 @@ class ARSENAL_OT_InventoryImage(bpy.types.Operator):
         if properties.clear:
             return 'Clear this image assignment; the next export will omit it, but old exported PNGs are not deleted'
         return ('Render an inventory image. Edit the Scene_ArsenalInventory scene if you prefer different lighting. '
+                'Weapon renders also create missing default-part layers. '
                 'Save your blend to keep the image; Export All writes the PNG')
 
     def execute(self, context):
@@ -698,6 +794,17 @@ class ARSENAL_OT_InventoryImage(bpy.types.Operator):
             else:
                 render_preview(
                     context, source, self.family, self.magazine_index, self.attachment_index, self.stock_attachment)
+                if (self.family in ('inventory', 'upgrade') and self.magazine_index < 0
+                        and self.attachment_index < 0 and self.stock_attachment == 'NONE'):
+                    for index, item in enumerate(source.arsenal_cfg.magazines):
+                        if item.preinstalled:
+                            if item.use_existing:
+                                item.weapon_image_layers = True
+                            if getattr(item, f'{self.family}_image') is None:
+                                render_preview(context, source, self.family, magazine_index=index)
+                    for index, item in enumerate(source.arsenal_cfg.attachments):
+                        if item.preinstalled and getattr(item, f'{self.family}_image') is None:
+                            render_preview(context, source, self.family, attachment_index=index)
         except (OSError, RuntimeError, ValueError) as error:
             report(self, {'ERROR'}, str(error))
             return {'CANCELLED'}
@@ -787,11 +894,14 @@ class ARSENAL_OT_InventoryImageFile(bpy.types.Operator, ImportHelper):
 
 def draw_images(layout, context, magazine_index=-1, attachment_index=-1, stock_attachment='NONE'):
     source = source_scene(context.scene)
+    if magazine_index < 0 and attachment_index < 0 and stock_attachment == 'NONE':
+        layout.prop(source.arsenal_inventory, 'use_idle_pose')
     row = layout.row()
     families = ('inventory', 'upgrade')
     attachment = source.arsenal_cfg.attachments[attachment_index] if attachment_index >= 0 else None
-    if (attachment is not None and not attachment.use_existing) or (
-            magazine_index >= 0 and not source.arsenal_cfg.magazines[magazine_index].preinstalled):
+    if (attachment is not None and not attachment.use_existing and not attachment.technician_only) or (
+            magazine_index >= 0 and not source.arsenal_cfg.magazines[magazine_index].preinstalled
+            and not source.arsenal_cfg.magazines[magazine_index].use_existing):
         families += ('standalone',)
     for family in families:
         target, prop = image_target(source, magazine_index, family, attachment_index, stock_attachment)

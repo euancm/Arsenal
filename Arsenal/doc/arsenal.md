@@ -13,8 +13,11 @@ Blender 5.2.2 is the minimum supported version. See the [development plan](../PL
 Enable Rigify before importing a weapon. Both bundled `.blend` libraries and the JSON catalogues
 are required and included in the release zip; Git clones need `git lfs pull` before packaging the add-on.
 
-**Only replacing a pistol has been tested end to end.** More weapon types will be tested;
-other donor workflows are experimental. See the [known import issues](../PLAN.md#known-non-pistol-import-issues).
+Gameplay coverage includes custom-pistol round trips, TRS-301 testing and crash-free
+startup/technician installation for the prepared Viper. Viper upgrade visibility,
+replacement hiding and component images still need work; inspect gameplay is pending.
+Other donors and replacement configurations need separate acceptance. See the
+[current acceptance list](../PLAN.md#active-work-and-acceptance).
 
 ### Download and resource notes
 
@@ -36,7 +39,37 @@ Use the **STALKER 2** tab in the 3D View sidebar:
 2. **Import Weapon**: one button imports the template's skeleton, meshes, attachments, textures and every matching first-person animation, builds the mapping and converts the character to a Rigify rig with the weapon and camera controls. The original armature is kept in a hidden backup for retargeting.
 3. **Retarget**: bake the imported animations onto the rig's character, weapon and camera controls.
 4. **Create Your Custom Weapon**: edit the meshes, animations and [weapon sockets](weapon_sockets.md), and set the weapon's stats, magazines, name, description, upgrades and trader/NPC distribution.
+   To modify the selected vanilla item instead of adding another weapon, enable
+   **Weapon > Replace Base Weapon** before generating scripts. It retains the vanilla SID
+   and original name/description while using separate mod-owned assets. Set Up's Weapon
+   Name still identifies the project and exported assets.
+   See [replacing a vanilla weapon](cfg_export.md#replacing-a-vanilla-weapon).
 5. **Export**: press **Export All** to check and write all matching rig animations, meshes, CFG files, localisation and the ZoneKit import script. Keep the original action names. The category and animation folders follow the selected template; Mod Name is entered only in Set Up.
+   A new action named [`inspect`](exporting_animations.md#pp-weapon-framework-inspect)
+   also exports; the importer creates the paired montages for PP Weapon Framework automatically.
+   Export All runs CFG/SID, upgrade and image preflight checks before starting animation export.
+   Existing template weapon names require explicit **Replace Base Weapon** mode; the item
+   CFG is patched rather than bypassing package-collision protection.
+6. **Prepare Release**: run the newly generated importer in ZoneKit, use **Package Mod**,
+   then run `py "<Mod>/Arsenal/prepare_release.py"` in ZoneKit's Python bar after packaging
+   finishes (use the full path printed in the import log). The same script can be opened
+   and run in Blender's Text Editor. Install/distribute
+   the verified files from the timestamped release folder it opens, not the original
+   editor-mode package. No manual dependency editing is needed. See
+   [release preparation](cfg_export.md#preparing-a-release-package).
+
+**Attachments & Upgrades** now separates **Attachments**, **Upgrades** and **Economy**.
+Use **New Attachment** for the five-step mesh/replacements/effects/images workflow; technician
+parts get a linked upgrade automatically. **Fitted by Default** finishes after mesh/socket
+selection, skipping replacements, bonuses and images. Only Basic Info starts expanded. Enable **Advanced
+Editing** for exact SIDs, existing-item references, donors and tree internals. Existing projects
+keep their data. In **Upgrades**, **New Upgrade** adds a stat/behaviour upgrade without a mesh,
+even with an empty list or the base tree active. Mesh-installing upgrades remain in Attachments.
+For a custom suppressed barrel, **Gameplay Effects > Use Silencer Behaviour** repairs the
+category/donor mismatch reported by Integral Silencer validation without moving its mesh.
+Older generated **Replaces** links also follow a renamed mod when the custom part still
+matches uniquely; confirming them in the picker stores rename-safe references.
+See the [editor guide](cfg_export.md#attachment-and-upgrade-editor).
 
 Weapon import also creates an isolated inventory render scene using the bundled camera, sun lighting,
 sky world and compositor template. Panel 4 provides render/clear previews for the weapon and its
@@ -56,7 +89,9 @@ shared-magazine references and re-import requirements.
 
 The [README](../../README.md) gives a shorter getting-started walkthrough.
 
-Setup creates mod-owned copies directly; it does not use revision-control checkout to create them or save shared base-game assets. Older generated setup scripts may report "not in the mod after checkout; copying it instead" and revision-control checkout dialogs: that is the fallback to duplication, not by itself evidence of a failed setup. A missing mod copy or stale-reference warning still needs investigation. Generate a fresh setup script to use the direct-copy behavior; re-export to refresh the embedded import script after updating the add-on.
+Setup creates mod-owned copies directly; revision-control checkout is not a copy
+operation. Shared game assets must not be saved. Regenerate old setup/import scripts
+after updating, and resolve missing-copy or stale-reference warnings before packaging.
 
 ## Documentation
 
@@ -99,11 +134,16 @@ resource headers, excludes caches, backups, extracted assets and developer tools
 the zip plus a SHA-256 checksum. It includes the licence and third-party notice.
 
 To distribute through GitHub, commit and push the intended changes, then push a version tag
-matching the add-on version (for example `v1.0.0`). The
+matching the add-on version (currently `v1.1.0`). The
 [release workflow](../../.github/workflows/release.yml) checks out the real LFS resources,
 runs asset-free regressions, builds the package and creates a **draft GitHub Release** with
 the zip/checksum attached. Review the release and publish it. Do not tag an older commit:
 the release is built from the tagged source, not local uncommitted changes.
+
+The checked-in 1.1.0 zip/checksum is a release snapshot, not an input to the builder.
+To refresh a checked-in snapshot, build outside the checkout first, verify it, then
+copy the matching archive and checksum into `Arsenal/`. ZIPs are ignored by default;
+add only the intended add-on release archive explicitly, never game-mod packages.
 
 Developer diagnostics remain callable from Blender's Python Console:
 `bpy.ops.object.arsenal_export_validate()` and `bpy.ops.object.arsenal_debug_report()`.
@@ -115,7 +155,7 @@ development function; no Import New Animations operator is registered.
 Run from the repository root. Asset-free plain-Python tests:
 
 ```powershell
-python -B -m unittest Arsenal.zonekit_tools.test_build_release Arsenal.zonekit_tools.test_unreal_setup Arsenal.zonekit_tools.test_animation_import Arsenal.zonekit_tools.test_completion_notifications Arsenal.zonekit_tools.test_weapon_distribution Arsenal.zonekit_tools.test_distribution_compose Arsenal.zonekit_tools.test_weapon_sockets Arsenal.zonekit_tools.test_world_mesh_sockets
+python -B -m unittest Arsenal.zonekit_tools.test_build_release Arsenal.zonekit_tools.test_unreal_setup Arsenal.zonekit_tools.test_animation_import Arsenal.zonekit_tools.test_completion_notifications Arsenal.zonekit_tools.test_weapon_distribution Arsenal.zonekit_tools.test_distribution_compose Arsenal.zonekit_tools.test_weapon_sockets Arsenal.zonekit_tools.test_world_mesh_sockets Arsenal.zonekit_tools.test_release_package
 ```
 
 Blender tests document their command in each module's opening docstring. For example:
@@ -131,8 +171,13 @@ optional external Dnipro/GP37 exports and a matching native socket catalogue ena
 magazine and accessory placement checks. Their fixtures are read-only and no blend is saved.
 Animation round-trip, new-animation and skeleton-export tests need an external weapon blend or
 donor FBX as specified in their docstrings. Native ZoneKit socket/collection persistence tests
-require a disposable `ArsenalSocketProbe` mod and a second fresh process. Never point those tests
-at a real weapon mod. Do not run blanket test discovery under plain Python: Blender/ZoneKit
+require a disposable `ArsenalSocketProbe` mod and a second fresh process.
+The [inspect montage regression](../zonekit_tools/test_inspect_zonekit.py) uses a separate
+`ArsenalInspectProbe` fixture; its `--verify-saved` mode checks persisted outputs.
+Release-package tests optionally use native UnrealPak when `ARSENAL_UNREALPAK` names its
+executable; they operate only on temporary test packages.
+Never point native fixture tests at a real weapon mod.
+Do not run blanket test discovery under plain Python: Blender/ZoneKit
 modules need their respective runtimes.
 
 ### Reference data and audits
@@ -152,3 +197,8 @@ catalogue; they are stored numerically in saved blends. The upgrade builder reus
 the previous catalogue. Keep exported textures, models, test blends, reports and packages outside the
 checkout. Required `.blend` libraries must remain included; Blender backups and Python caches
 must not be added.
+
+Design references: the [attachment/upgrade brief](../../Upgrades%20UI%20Redesign%20Brief.md)
+records the implemented UI direction; the
+[animation-variant brief](../../New%20Animation%20Workflow%20Redesign%20Brief.md) is a future
+proposal, not a feature available in this release.

@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 import sys
 
+from build_distribution_defaults import parse as parse_indexed
+
 
 def parse(path):
     root, stack = {}, []
@@ -47,6 +49,62 @@ def resolve(blocks, sid, seen=()):
     return result
 
 
+def technician_availability(path, upgrade_sids):
+    blocks = parse_indexed(path, preserve_appends=True)
+    parents = dict(re.findall(
+        r'^(\w+)\s*:\s*struct.begin[^\n]*\brefkey=([^;}\s]+)',
+        path.read_text(encoding='utf-8-sig'), re.MULTILINE))
+    resolved = {}
+
+    def profile(sid, ancestors=()):
+        if sid in ancestors:
+            raise ValueError(f'Circular NPC prototype reference: {sid}')
+        if sid in resolved:
+            return resolved[sid]
+        parent = parents.get(sid)
+        if parent and parent not in blocks:
+            match = re.fullmatch(r'\[(.+)\]', parent)
+            if match and match[1] in blocks:
+                parent = match[1]
+            elif match and match[1].isdigit() and int(match[1]) < len(blocks):
+                parent = list(blocks)[int(match[1])]
+            else:
+                raise ValueError(f'Unknown NPC prototype reference: {parent}')
+        kind, inherited = profile(parent, (*ancestors, sid)) if parent else ('', {})
+        upgrades = {key: dict(row) if isinstance(row, dict) else row
+                    for key, row in inherited.items()}
+        additions = []
+        for key, row in blocks[sid].get('Upgrades', {}).items():
+            if key.startswith('[*'):
+                additions.append(row)
+                continue
+            upgrades[key] = dict(upgrades.get(key, {}), **row) if isinstance(row, dict) else row
+        next_index = max((int(key[1:-1]) for key in upgrades if re.fullmatch(r'\[\d+\]', key)), default=-1) + 1
+        for row in additions:
+            upgrades[f'[{next_index}]'] = row
+            next_index += 1
+        resolved[sid] = blocks[sid].get('NPCType', kind), upgrades
+        return resolved[sid]
+
+    result = {sid: {} for sid in upgrade_sids}
+    for sid in blocks:
+        kind, upgrades = profile(sid)
+        if kind != 'ENPCType::Technician':
+            continue
+        for row in upgrades.values():
+            if not isinstance(row, dict) or row.get('UpgradePrototypeSID') not in result:
+                continue
+            upgrade = row['UpgradePrototypeSID']
+            if row.get('Enabled') not in ('true', 'false'):
+                raise ValueError(f'Invalid technician upgrade state: {sid}/{upgrade}')
+            enabled = row['Enabled'] == 'true'
+            states = result[upgrade]
+            if sid in states and states[sid] != enabled:
+                raise ValueError(f'Conflicting technician upgrade states: {sid}/{upgrade}')
+            states[sid] = enabled
+    return result
+
+
 def build(folder, destination, previous=None):
     spec = importlib.util.spec_from_file_location(
         'weapon_presets', Path(__file__).parents[1] / 'stalker2_arsenal' / 'weapon_presets.py')
@@ -77,6 +135,14 @@ def build(folder, destination, previous=None):
             effect_sids.update(row['EffectPrototypeSIDs'])
             rows.append(row)
         result['templates'][template] = rows
+    availability = technician_availability(
+        folder / 'NPCPrototypes.cfg',
+        {row['sid'] for rows in result['templates'].values() for row in rows})
+    groups = sorted({tuple(sorted(states.items())) for states in availability.values()})
+    result['technicians'] = [dict(group) for group in groups]
+    for rows in result['templates'].values():
+        for row in rows:
+            row['technician_group'] = groups.index(tuple(sorted(availability[row['sid']].items())))
     types = {resolve(effects, sid)['Type'] for sid in effect_sids}
     for sid in effects:
         block = resolve(effects, sid)

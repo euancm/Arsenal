@@ -40,6 +40,13 @@ to apply either action. An older manifest with no socket section changes nothing
 Refresh reconciles existing markers without discarding edits; a changed donor
 baseline or bone is reported for review.
 
+If export reports **World attachment mount jnt_offset has no socket marker**, an attachment
+has been assigned the bone name rather than a socket name. In
+**Attachments > Visual Setup > Socket**, change it to **jnt_offsetSocket** for Viper.
+Reset All cannot change an attachment's socket assignment. The updated New Attachment
+wizard chooses the existing root marker and rejects this mismatch before creating the part.
+Other donors may instead use **SocketOffset**; choose a name from their socket markers.
+
 **SilencerMuzzleSocket** is the silencer attachment mount. **SilencerMuzzle** is
 the suppressed muzzle-effect point, so it normally sits farther forward, near the
 end of the fitted silencer rather than at the bare barrel.
@@ -169,8 +176,9 @@ the same way. Turn **Reference Existing** back on unless you intend to ship a se
 Base-game scopes derived from another scope have their own eye socket on the weapon mesh,
 named after the scope SID (for example `M701_Scope`). When a custom scope is copied from
 a donor that has an eye socket on your weapon, the importer warns if your scope has none.
-Adding it is a manual step: ZoneKit can create such a socket only by renaming a socket
-on the shared skeleton, which would leave a base-game asset modified. To add it by hand:
+Adding it is a manual editor step: the available Python bindings cannot safely name
+a new socket, and their mesh rename API also changes the shared skeleton socket.
+Do not use that API as a workaround. To add it by hand:
 
 1. Open your mod's weapon skeletal mesh in ZoneKit and note the donor socket's bone and
    transform (for example `EN_GoloScope_1`).

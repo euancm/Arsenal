@@ -55,6 +55,45 @@ class WeaponImportTests(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory(prefix='arsenal-weapon-import-')
         self.addCleanup(self.folder.cleanup)
 
+    def test_base_skeleton_uses_numbered_arev_idle(self):
+        root = Path(self.folder.name)
+        paths = []
+        for side, stem in (('Player', 'AS_FP_Player_Arev_Idle_01'),
+                           ('Weapons', 'AS_FP_Arev_Idle_01')):
+            path = root / 'Animations' / side / (stem + '.fbx')
+            path.parent.mkdir(parents=True)
+            path.touch()
+            paths.append(str(path))
+
+        def import_idle(path):
+            rig = make_rig('arev')
+            if path == paths[0]:
+                rig.data.bones['jnt_clip_base'].name = 'jnt_camera'
+            action = bpy.data.actions.new(Path(path).stem)
+            rig.animation_data_create().action = action
+            return [rig], [action], rig, action
+
+        with patch.object(animation, '_import_fbx', side_effect=import_idle) as import_fbx:
+            master = animation._create_base_skeleton(bpy.context, str(root), 'arev')
+        self.assertEqual([call.args[0] for call in import_fbx.call_args_list], paths)
+        self.assertTrue(master[animation.BASE_MARKER])
+        self.assertIn('jnt_camera', master.data.bones)
+        self.assertIn('jnt_clip_base', master.data.bones)
+        self.assertEqual(bpy.context.scene.camera.parent, master)
+
+    def test_base_skeleton_rejects_duplicate_numbered_idles(self):
+        root = Path(self.folder.name)
+        for side, name in (('Player', 'AS_FP_Player_Arev_Idle_01'),
+                           ('Player\\Duplicate', 'AS_FP_Player_Arev_Idle_01'),
+                           ('Weapons', 'AS_FP_Arev_Idle_01')):
+            path = root / 'Animations' / side / (name + '.fbx')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        with patch.object(animation, '_import_fbx') as import_fbx:
+            with self.assertRaisesRegex(RuntimeError, 'unambiguous matching idle animation pair'):
+                animation._create_base_skeleton(bpy.context, str(root), 'arev')
+        import_fbx.assert_not_called()
+
     def test_attachment_discovery_is_scoped_to_donor_in_shared_export(self):
         root = Path(self.folder.name)
         expected = {}
@@ -80,6 +119,49 @@ class WeaponImportTests(unittest.TestCase):
             with self.assertRaisesRegex(FileNotFoundError, 'Regenerate and run'):
                 weapon.import_rigged_weapon(bpy.context, str(root), 'dnipro')
         create_rig.assert_not_called()
+
+    def test_arev_default_stock_and_handguard_are_required_weapon_parts(self):
+        root = Path(self.folder.name)
+        (root / 'SK_arev.fbx').touch()
+        animmesh = root / 'AnimMesh'
+        animmesh.mkdir()
+        offset = animmesh / 'SM_arev_base_SM_offset.fbx'
+        offset.touch()
+        folder = root / '_Stalker_2' / 'weapons' / 'sturm_riffle' / 'st_arev'
+        folder.mkdir(parents=True)
+        expected = [offset]
+        for kind in ('Handguard', 'Stock'):
+            path = folder / f'SM_Wpn_Arev_{kind}_01.fbx'
+            path.touch()
+            expected.append(path)
+            (folder / f'SM_Wpn_Arev_{kind}_02.fbx').touch()
+        _skeleton, parts = weapon.find_donor_files(str(root), 'arev')
+        self.assertEqual({Path(path) for path, _part in parts}, set(expected))
+        self.assertEqual({part for _path, part in parts}, {'offset'})
+
+        rig = make_rig('arev')
+        rig.location = (3, 5, 7)
+        bpy.context.view_layer.update()
+
+        def import_part(path):
+            mesh = bpy.data.meshes.new(Path(path).stem)
+            x = 20 if 'Stock' in path else 10 if 'Handguard' in path else 0
+            mesh.from_pydata([(x, 0, 0), (x + 1, 0, 0), (x, 1, 0)], [], [(0, 1, 2)])
+            obj = bpy.data.objects.new(mesh.name, mesh)
+            bpy.context.scene.collection.objects.link(obj)
+            return [obj]
+
+        with patch.object(weapon, '_import', side_effect=import_part):
+            main, bounds, skipped = weapon._import_parts(bpy.context, rig, parts, 'arev')
+        self.assertEqual(skipped, [])
+        self.assertEqual(len(main.data.vertices), 9)
+        self.assertEqual([group.name for group in main.vertex_groups], ['Weapon'])
+        self.assertLess((main.data.vertices[0].co - rig.location).length, 0.00001)
+        self.assertLess((bounds['Weapon'][0] - rig.location).length, 0.00001)
+        self.assertLess((bounds['Weapon'][1] - rig.location - Vector((21, 1, 0))).length, 0.00001)
+        expected[-1].unlink()
+        with self.assertRaisesRegex(FileNotFoundError, 'Stock_01.*Regenerate and run'):
+            weapon.find_donor_files(str(root), 'arev')
 
     def test_magazines_use_clip_base_instead_of_weapon_root(self):
         rig = make_rig('dnipro')
@@ -310,7 +392,17 @@ class WeaponImportTests(unittest.TestCase):
     @unittest.skipUnless(FIXTURES, 'Supply an external ZoneKit Export folder for real mesh checks.')
     def test_real_donor_magazines_are_scoped_weighted_and_offset(self):
         root = FIXTURES[0]
-        for donor in ('dnipro', 'gp37'):
+        donors = []
+        for preset in weapon_presets.PRESETS.values():
+            name = preset['mesh']
+            if any(str(path).casefold().endswith(f'sk_{name}.fbx'.casefold())
+                   for path in Path(root).rglob('*')):
+                donors.append(name)
+        for _key in ('dnipro', 'gp37'):
+            alias = 'dnipro'
+            if alias not in donors and any(Path(root).rglob('*dnipro*.fbx')):
+                donors.append(alias)
+        for donor in dict.fromkeys(donors):
             bpy.ops.wm.read_factory_settings(use_empty=True)
             skeleton, _parts = weapon.find_donor_files(root, donor)
             rig = weapon._import_skeleton(bpy.context, skeleton, donor)
@@ -328,8 +420,12 @@ class WeaponImportTests(unittest.TestCase):
                 objects = weapon._import_attachments(bpy.context, rig, [path], root)
                 self.assertTrue(objects, path)
                 for obj in objects:
-                    self.assertEqual([group.name for group in obj.vertex_groups], ['jnt_clip_base'])
-                expected = first + rig.data.bones['jnt_clip_base'].head_local
+                    bone_name = next((name for name in ('jnt_clip_base', 'jnt_magazine', 'jnt_magazine_master')
+                                      if name in rig.data.bones), None)
+                    self.assertEqual([group.name for group in obj.vertex_groups], [bone_name])
+                bone_name = next((name for name in ('jnt_clip_base', 'jnt_magazine', 'jnt_magazine_master')
+                                  if name in rig.data.bones), None)
+                expected = first + rig.data.bones[bone_name].head_local
                 self.assertLess((objects[0].data.vertices[0].co - expected).length, 0.0001)
 
     @unittest.skipUnless(len(FIXTURES) > 1, 'Supply a matching multi-donor native socket catalogue.')

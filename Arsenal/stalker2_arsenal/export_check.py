@@ -96,7 +96,8 @@ def path_warnings(info, cfg_paths, written=None):
                 continue
             if asset_path.rsplit('/', 1)[-1] != asset_name:
                 warnings.append(f'{name}: "{asset_path}.{asset_name}" has a different object name than its asset.')
-            if check_template and _has_token(asset_path.rsplit('/', 1)[-1], template):
+            if check_template and _has_token(
+                    asset_path.rsplit('/', 1)[-1].casefold().replace(weapon, ''), template):
                 warnings.append(f'{name}: path "{asset_path}" still contains the template name "{template}".')
             if kind in ('StaticMesh', 'SkeletalMesh'):
                 relative = asset_path[len(mount) + 1:]
@@ -114,7 +115,8 @@ def path_warnings(info, cfg_paths, written=None):
             relative = os.path.relpath(full, output_root)
             if re.search(r'[<>{}]', entry):
                 warnings.append(f'Exported path "{relative}" contains a placeholder character.')
-            if not check_template or relative.startswith('GameLite') or not _has_token(entry, template):
+            if (not check_template or relative.startswith('GameLite')
+                    or not _has_token(entry.casefold().replace(weapon, ''), template)):
                 continue
             if written is None or os.path.normcase(os.path.abspath(full)) in written_set:
                 warnings.append(f'Exported path "{relative}" still contains the template name "{template}".')

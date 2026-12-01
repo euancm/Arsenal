@@ -71,7 +71,7 @@ class ARSENAL_SetupProps(bpy.types.PropertyGroup):
     weapon_name: bpy.props.StringProperty(
         name='Weapon Name', get=_get_weapon_name, set=_set_weapon_name,
         description='Your weapon\'s name, as players see it (English). File and asset names are made from it, '
-                    'lower-case without spaces')
+                    'lower-case without spaces; Replace Base Weapon adds a mod-qualified asset prefix')
     status: bpy.props.StringProperty(default='')
 
 
@@ -90,6 +90,12 @@ def setup_problems(context):
         problems.append('The mod name may only contain letters, digits and underscores.')
     if not animation_export.weapon_name(context.scene):
         problems.append('Enter your weapon name.')
+    else:
+        from . import weapon_cfg
+        try:
+            weapon_cfg.weapon_names(context.scene, context.scene.arsenal_export, context.scene.arsenal_cfg)
+        except RuntimeError as error:
+            problems.append(str(error))
     return problems
 
 
@@ -107,8 +113,9 @@ def build_config(context):
         'anim_tokens': [animation],
         'mesh_tokens': [mesh],
         'part_tokens': list(TEMPLATE_DEFAULTS[scene.arsenal_cfg.setup_template]['part_tokens']),
-        'attachment_meshes': [entry['mesh'] for entry in
-                              TEMPLATE_DEFAULTS[scene.arsenal_cfg.setup_template]['attachment_mounts']],
+        'attachment_meshes': [entry['mesh'] for entry in (
+            TEMPLATE_DEFAULTS[scene.arsenal_cfg.setup_template]['attachment_mounts']
+            + TEMPLATE_DEFAULTS[scene.arsenal_cfg.setup_template]['extra_parts'])],
         'dry_run': False,
         'export_additive': False,
         'export': True,

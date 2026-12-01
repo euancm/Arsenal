@@ -9,8 +9,8 @@ import re
 import sys
 
 
-def parse(path):
-    """Keep ordered children until wildcard indices can be assigned within each list."""
+def parse(path, *, preserve_appends=False):
+    """Keep ordered children; optionally defer append indices until inheritance is resolved."""
     root = []
     stack = [root]
     for line in path.read_text(encoding='utf-8-sig').splitlines():
@@ -39,7 +39,7 @@ def parse(path):
         next_index = 0
         for key, value in rows:
             if key == '[*]':
-                key = f'[{next_index}]'
+                key = f'[*{len(result)}]' if preserve_appends else f'[{next_index}]'
             match = re.fullmatch(r'\[(\d+)\]', key)
             if match:
                 next_index = max(next_index, int(match[1]) + 1)

@@ -9,7 +9,6 @@ bone sockets, mod name, folders) is filled in automatically; the rest comes from
 import json
 import os
 import re
-import textwrap
 
 import bpy
 
@@ -19,6 +18,7 @@ from .weapon_presets import PRESETS
 from .notifications import report
 from . import weapon_upgrades
 from . import weapon_distribution
+from . import upgrade_editor
 
 PISTOL = PRESETS['TemplatePistol']
 SAFE_ID = re.compile(r'^[A-Za-z0-9_]+$')
@@ -179,7 +179,11 @@ class ARSENAL_CfgMagazine(bpy.types.PropertyGroup):
     use_existing: bpy.props.BoolProperty(
         name='Reference Existing Magazine',
         description='Make this weapon compatible with a magazine already defined by the game or another mod; '
-                    'do not create a new magazine item or export its meshes, text or images')
+                    'do not create a new magazine item or export its meshes or text')
+    weapon_image_layers: bpy.props.BoolProperty(
+        name='Weapon-specific Image Layers (optional)',
+        description='Render aligned inventory/upgrade overlays for this weapon only; the owning item '
+                    'still supplies magazine behaviour, meshes and its standalone icon')
     existing_sid: bpy.props.StringProperty(name='Existing Magazine SID')
     extra_weapon_sids: bpy.props.StringProperty(
         name='Extra Weapon SIDs',
@@ -235,6 +239,10 @@ ATTACHMENT_KINDS = (
     ('shotgun', 'Underbarrel Shotgun', 'Shotgun', 8),
     ('flashlight', 'Weapon Flashlight', 'WeaponFlashlight', 9),
     ('magazine', 'Magazine', 'Magazine', 10),
+    ('barrel', 'Barrel', 'Barrel', 11),
+    ('internal', 'Internal', 'Internal', 12),
+    ('handguard', 'Handguard', 'Handguard', 13),
+    ('stock', 'Stock', 'Stock', 14),
 )
 
 
@@ -244,6 +252,10 @@ def _attachment_kind_changed(self, context):
 
 
 class ARSENAL_CfgAttachment(bpy.types.PropertyGroup):
+    reference_id: bpy.props.StringProperty(options={'HIDDEN'})
+    allow_external: bpy.props.BoolProperty(
+        name='Allow External Behaviour SID',
+        description='Advanced: the behaviour donor is supplied by another mod or is not in the verified catalogue')
     name: bpy.props.StringProperty(name='ID', default='Silencer')
     kind: bpy.props.EnumProperty(
         name='Type', items=[(key, label, '', value) for key, label, _game, value in ATTACHMENT_KINDS],
@@ -256,13 +268,20 @@ class ARSENAL_CfgAttachment(bpy.types.PropertyGroup):
     template_sid: bpy.props.StringProperty(
         name='Base Attachment SID', description='Existing attachment whose behaviour this custom item inherits')
     preinstalled: bpy.props.BoolProperty(name='Preinstalled', default=False)
+    technician_only: bpy.props.BoolProperty(
+        name='Technician-installed Only', default=False,
+        description='Permanent part installed by upgrades; not a separate trader item or quick-menu attachment')
+    hide_default_mesh: bpy.props.StringProperty(
+        name='Replace / Hide Default Part',
+        description='Comma-separated project parts hidden when this attachment is installed; use Select Parts')
     donor_properties: bpy.props.StringProperty(options={'HIDDEN'})
     mesh_object: bpy.props.PointerProperty(
         name='Mesh', type=bpy.types.Object, poll=lambda self, obj: obj.type == 'MESH')
     front_object: bpy.props.PointerProperty(
         name='Front Sight Mesh', type=bpy.types.Object, poll=lambda self, obj: obj.type == 'MESH')
     front_socket: bpy.props.StringProperty(name='Front Sight Socket', default='IronSightFront')
-    socket: bpy.props.StringProperty(name='Socket', default='SilencerMuzzleSocket')
+    socket: bpy.props.StringProperty(
+        name='Socket', default='SilencerMuzzleSocket', search=upgrade_editor.socket_search)
     cost: bpy.props.FloatProperty(name='Cost', default=2500, min=0)
     weight: bpy.props.FloatProperty(name='Weight', default=0.1, min=0)
     texts: bpy.props.CollectionProperty(type=ARSENAL_CfgText)
@@ -337,10 +356,15 @@ class ARSENAL_CfgUpgradeEffect(bpy.types.PropertyGroup):
         description='Whether the game presents this effect as a benefit or penalty')
     show_effect: bpy.props.BoolProperty(
         name='Show Effect in Upgrade Details', default=True,
+        update=weapon_upgrades.effect_display_changed,
         description='Show this effect and its value in the technician upgrade details; does not enable or disable its gameplay effect')
 
 
 class ARSENAL_CfgUpgrade(bpy.types.PropertyGroup):
+    reference_id: bpy.props.StringProperty(options={'HIDDEN'})
+    allow_external: bpy.props.BoolProperty(
+        name='Allow External Attachment SIDs',
+        description='Advanced: permit installed attachment SIDs defined outside this project and the native catalogue')
     name: bpy.props.StringProperty(name='ID', description='Unique ID within this tree; used by prerequisite lists')
     template_sid: bpy.props.StringProperty(options={'HIDDEN'})
     image: bpy.props.PointerProperty(
@@ -374,12 +398,25 @@ class ARSENAL_CfgUpgrade(bpy.types.PropertyGroup):
     keep_restrictions: bpy.props.BoolProperty(
         name='Keep Base Global-variable Restrictions', default=True,
         description='Retain the donor blueprint/quest variable restrictions; item and skill requirements below remain editable')
+    has_mesh: bpy.props.BoolProperty(
+        name='Has Mesh',
+        description='This upgrade changes or adds visible weapon geometry')
+    separate_item: bpy.props.BoolProperty(
+        name='Is Separate Item',
+        description='Visual mesh is also a standalone attachment inventory item')
+    replace_default_mesh: bpy.props.StringProperty(
+        name='Replaces / Hides Parts',
+        description='Comma-separated project parts hidden by the installed attachments; use Select Parts')
+    integral_silencer: bpy.props.BoolProperty(
+        name='Integral Silencer',
+        description='Mark this upgrade as integrally suppressed; its installed part must use the Silencer '
+                    'category and a real silencer behaviour donor to supply suppressed firing')
     required: bpy.props.StringProperty(name='Prerequisite Upgrade IDs',
                                       description='Comma-separated IDs of other upgrades in this custom tree')
     blocking: bpy.props.StringProperty(name='Mutually Exclusive Upgrade IDs',
-                                      description='Comma-separated IDs of other upgrades that block this upgrade')
+                                      description='Cannot be installed while any listed upgrade is installed.')
     interchangeable: bpy.props.StringProperty(name='Interchangeable Upgrade IDs',
-                                              description='Comma-separated IDs of equivalent upgrades in this tree')
+                                              description='Occupies the same upgrade slot; installing this upgrade replaces listed IDs.')
     attachments: bpy.props.StringProperty(name='Attachment SIDs',
                                          description='Comma-separated item SIDs installed by this upgrade')
     required_items: bpy.props.StringProperty(name='Required Item SIDs',
@@ -389,6 +426,47 @@ class ARSENAL_CfgUpgrade(bpy.types.PropertyGroup):
                                                description='Comma-separated None, Top or Down layout connectors')
     effects: bpy.props.CollectionProperty(type=ARSENAL_CfgUpgradeEffect)
     active_effect: bpy.props.IntProperty()
+
+
+class ARSENAL_CfgReferenceChoice(bpy.types.PropertyGroup):
+    name: bpy.props.StringProperty()
+    value: bpy.props.StringProperty()
+    selected: bpy.props.BoolProperty()
+
+
+class ARSENAL_AttachmentWizard(bpy.types.PropertyGroup):
+    step: bpy.props.IntProperty(default=0, min=0, max=4)
+    display_name: bpy.props.StringProperty(name='Name')
+    description: bpy.props.StringProperty(name='Description')
+    category: bpy.props.EnumProperty(
+        name='Category', items=[(key, label, '') for key, label in (
+            ('scope', 'Scope'), ('laser', 'Laser'), ('stock', 'Stock'), ('barrel', 'Barrel'),
+            ('grip', 'Grip'), ('other', 'Other'))],
+        update=upgrade_editor.wizard_category_changed)
+    kind: bpy.props.EnumProperty(
+        name='Category', items=[(key, label, '', value) for key, label, _game, value in ATTACHMENT_KINDS
+                                if key not in ('magazine', 'grenade_launcher', 'shotgun')],
+        update=upgrade_editor.wizard_category_changed)
+    installation: bpy.props.EnumProperty(name='Installation', items=[
+        ('UPGRADE', 'Technician Upgrade', 'Create a linked upgrade that installs this permanent part'),
+        ('ITEM', 'Separate Attachment', 'A purchasable attachment, using its donor gameplay behaviour'),
+        ('DEFAULT', 'Fitted by Default', 'Starts fitted; no technician upgrade is created')])
+    mesh_object: bpy.props.PointerProperty(
+        name='Mesh', type=bpy.types.Object, poll=lambda self, obj: obj.type == 'MESH')
+    socket: bpy.props.StringProperty(name='Socket', default='SocketOffset', search=upgrade_editor.socket_search)
+    front_object: bpy.props.PointerProperty(
+        name='Front Sight Mesh', type=bpy.types.Object, poll=lambda self, obj: obj.type == 'MESH')
+    front_socket: bpy.props.StringProperty(name='Front Sight Socket', default='IronSightFront')
+    template_sid: bpy.props.StringProperty(name='Behaviour Donor')
+    allow_external: bpy.props.BoolProperty(name='Allow External Behaviour SID')
+    cost: bpy.props.FloatProperty(name='Cost', default=1000, min=0)
+    weight: bpy.props.FloatProperty(name='Weight', default=0.1, min=0)
+    replacements: bpy.props.CollectionProperty(type=ARSENAL_CfgReferenceChoice)
+    active_replacement: bpy.props.IntProperty()
+    effects: bpy.props.CollectionProperty(type=ARSENAL_CfgUpgradeEffect)
+    active_effect: bpy.props.IntProperty()
+    inventory_image: bpy.props.PointerProperty(type=bpy.types.Image)
+    upgrade_image: bpy.props.PointerProperty(type=bpy.types.Image)
 
 
 def _get_fire_modes(self):
@@ -509,6 +587,22 @@ def _npc_property(collection, key, field, factory, default, **kwargs):
 
 
 class ARSENAL_WeaponCfg(bpy.types.PropertyGroup):
+    editor_tab: bpy.props.EnumProperty(name='Editor', items=[
+        ('ATTACHMENTS', 'Attachments', 'Physical parts, meshes, images and names', 'MESH_DATA', 0),
+        ('UPGRADES', 'Upgrades', 'Technician upgrades, effects and requirements', 'MODIFIER', 1),
+        ('ECONOMY', 'Economy', 'Trader and NPC inventories', 'SOLO_ON', 2)])
+    advanced_editing: bpy.props.BoolProperty(
+        name='Advanced Editing', description='Show internal IDs, behaviour donors, tree ownership and expert restrictions')
+    editor_basic: bpy.props.BoolProperty(default=True)
+    editor_visual: bpy.props.BoolProperty(default=False)
+    editor_images: bpy.props.BoolProperty(default=False)
+    editor_gameplay: bpy.props.BoolProperty(default=False)
+    editor_requirements: bpy.props.BoolProperty(default=False)
+    editor_tree: bpy.props.BoolProperty(default=False)
+    editor_advanced: bpy.props.BoolProperty(default=False)
+    editor_stock: bpy.props.BoolProperty(default=False)
+    wizard_open: bpy.props.BoolProperty(default=False, options={'HIDDEN'})
+    attachment_wizard: bpy.props.PointerProperty(type=ARSENAL_AttachmentWizard)
     traders: bpy.props.CollectionProperty(type=ARSENAL_CfgTrader)
     npc_factions: bpy.props.CollectionProperty(type=ARSENAL_CfgFaction)
     stock_custom_attachments: bpy.props.BoolProperty(
@@ -635,6 +729,26 @@ class ARSENAL_WeaponCfg(bpy.types.PropertyGroup):
 
     magazines: bpy.props.CollectionProperty(type=ARSENAL_CfgMagazine)
     active_magazine: bpy.props.IntProperty()
+    native_magazine_features: bpy.props.BoolProperty(
+        name='Enable Native Magazine Features',
+        default=False,
+        description='Optional advanced native variants; leave off to use the existing Arsenal magazine system')
+    native_visible_rounds: bpy.props.BoolProperty(
+        name='Visible Individual Rounds',
+        default=False,
+        description='Optional native magazine round visibility; requires authored BulletsSockets and notifies')
+    native_ammo_check: bpy.props.BoolProperty(
+        name='Ammo Check Action',
+        default=False,
+        description='Optional native Ammo_Check/inspect authoring metadata')
+    native_inspect: bpy.props.BoolProperty(
+        name='Inspect Action',
+        default=False,
+        description='Optional native inspect montage authoring metadata')
+    native_emergency_reload: bpy.props.BoolProperty(
+        name='Emergency Reload',
+        default=False,
+        description='Optional tactical versus emergency reload authoring metadata')
     allow_silencer: bpy.props.BoolProperty(name='Allow Silencer', description="Adds the silencer slot (uses the game's EN_Silen_2 silencer)", default=False)
     allow_laser: bpy.props.BoolProperty(name='Allow Laser', description="Adds the laser sight slot (uses the game's EN_Laser_1 laser)", default=False)
     stock_silencer_images: bpy.props.PointerProperty(type=ARSENAL_CfgAttachment)
@@ -643,6 +757,10 @@ class ARSENAL_WeaponCfg(bpy.types.PropertyGroup):
         name='Use Base Weapon Upgrade Tree', default=True,
         update=weapon_upgrades.tree_changed,
         description='Use the unchanged template upgrades; uncheck to edit a mod-owned tree seeded from the template')
+    replace_base_weapon: bpy.props.BoolProperty(
+        name='Replace Base Weapon', default=False,
+        description='Apply this project to the selected vanilla weapon SID instead of creating a new item. '
+                    'Exports current stats, animations, upgrades and attachments using mod-owned assets')
 
 
 for _field, _factory, _default, _label, _limits in (
@@ -689,7 +807,13 @@ def weapon_names(scene, export, cfg):
         raise RuntimeError("Enter the weapon's English Name first.")
     base = base_weapon(cfg)
     suffix = base.rsplit('_', 1)[1] if '_' in base else 'HG'
-    return weapon_id, f'Gun{weapon_id}_{suffix}'
+    if getattr(cfg, 'replace_base_weapon', False):
+        return weapon_id, base
+    sid = f'Gun{weapon_id}_{suffix}'
+    if any(sid.casefold() == preset['base_weapon'].casefold() for preset in PRESETS.values()):
+        raise RuntimeError(f'{sid} is a base-game weapon SID. Enable Replace Base Weapon '
+                           'to edit the selected template, or choose a unique English Name.')
+    return weapon_id, sid
 
 
 ACCESSORY_WORDS = re.compile(r'(?i)silen|suppress|laser|scope|muzzle|sight|grip|rail|flash|brake|holo|colim|goloscope')
@@ -765,7 +889,8 @@ def collect_magazines(cfg, others):
             'settings': entry,
             'existing_sid': entry.existing_sid.strip() if existing else '',
             'extra_weapon_sids': extra_weapon_sids,
-            'socket': entry.socket.strip() if existing else '',
+            'socket': ('jnt_clip_base' if cfg.setup_template == 'TemplateSMG'
+                       else entry.socket.strip()) if existing else '',
             'name': entry.name, 'full': entry.full_object, 'empty': entry.empty_object,
             'preinstalled': entry.preinstalled, 'capacity': entry.capacity, 'cost': entry.cost,
             'weight': entry.weight, 'tactical': entry.tactical_reload, 'full_reload': entry.full_reload})
@@ -777,10 +902,13 @@ def magazine_sid(info, magazine):
 
 
 def collect_attachments(cfg, others):
+    from . import weapon_references
     result = []
     names = set()
     meshes = {obj for obj, _bones in others}
     for item in cfg.attachments:
+        if item.kind not in {key for key, _label, _game, _value in ATTACHMENT_KINDS}:
+            raise RuntimeError(f'Attachment "{item.name}" has an unsupported type.')
         if not SAFE_ID.fullmatch(item.name) or item.name.casefold() in names:
             raise RuntimeError('Custom attachment IDs must be unique and contain only letters, digits and underscores.')
         names.add(item.name.casefold())
@@ -790,10 +918,13 @@ def collect_attachments(cfg, others):
             raise RuntimeError(f'Attachment "{item.name}" needs a separate mesh weighted to a mapped weapon bone.')
         if not SAFE_ID.fullmatch(item.socket):
             raise RuntimeError(f'Attachment "{item.name}" needs a valid socket name.')
-        template = item.template_sid.strip() or (
+        template = (weapon_references.FRAMEWORK_TEMPLATES.get(item.kind, '')
+                    if not item.use_existing else '') or item.template_sid.strip() or (
             'EN_Silen_2' if item.kind == 'silencer' else 'EN_Laser_1' if item.kind == 'laser' else '')
         if not item.use_existing and not SAFE_ID.fullmatch(template):
             raise RuntimeError(f'Attachment "{item.name}" needs a valid base attachment SID for its behaviour.')
+        if not item.use_existing:
+            weapon_references.validate_donor(item, template)
         if not item.use_existing and item.kind == 'magazine':
             raise RuntimeError('Define custom magazines in the Magazines panel, including full and empty meshes.')
         if not item.use_existing and item.kind in ('grenade_launcher', 'shotgun'):
@@ -803,6 +934,7 @@ def collect_attachments(cfg, others):
                 item.front_object not in meshes or not SAFE_ID.fullmatch(item.front_socket)):
             raise RuntimeError(f'Iron sights "{item.name}" need a front mesh and valid front socket.')
         result.append({'name': item.name, 'kind': item.kind, 'settings': item,
+                       'technician_only': item.technician_only,
                        'existing_sid': item.existing_sid.strip() if item.use_existing else '',
                        'preinstalled': item.preinstalled,
                        'object': item.mesh_object, 'socket': item.socket,
@@ -850,6 +982,7 @@ def fill_attachment_list(cfg, rig, objects):
 
 def compatible_attachment_sids(info):
     """Animation SID replacements for the configured compatible attachments."""
+    from . import weapon_references
     cfg = info['cfg']
     custom = info.get('attachments', [])
     kinds = {item['kind'] for item in custom}
@@ -860,8 +993,13 @@ def compatible_attachment_sids(info):
         result.append({'sid': 'EN_Laser_1', 'kind': 'laser'})
     for item in custom:
         entry = {'sid': item['sid'], 'kind': item['kind']}
-        if item.get('template'):
+        if not item.get('existing_sid') and item['kind'] in weapon_references.FRAMEWORK_TEMPLATES:
+            entry['permanent'] = True
+            entry['framework_template'] = item['template']
+        elif item.get('template'):
             entry['source_sid'] = item['template']
+        if item.get('technician_only'):
+            entry['permanent'] = True
         result.append(entry)
     return result
 
@@ -878,6 +1016,7 @@ def build_context(context):
     mesh_name = static_mesh.weapon_mesh_name(main, context.scene)
     category = static_mesh.validate_names(mesh_name, animation_export.static_category(context.scene)).replace(os.sep, '/')
     weapon_id, sid = weapon_names(context.scene, export, cfg)
+    general_sid = f'Gun{weapon_id}_Setup' if getattr(cfg, 'replace_base_weapon', False) else sid
     mod_name(export)
     mount = animation_export.mod_mount(export)
     mesh_folder = f'{mount}/_Stalker_2/weapons/{category}/p_{mesh_name}'
@@ -927,7 +1066,9 @@ def build_context(context):
     return {
         'skeletal_mesh': skeletal_mesh,
         'export': export, 'cfg': cfg, 'mod': mod_name(export), 'mount': mount, 'output_root': output_root,
-        'weapon_id': weapon_id, 'sid': sid, 'player_sid': f'{sid}_Player', 'mesh_name': mesh_name,
+        'weapon_id': weapon_id, 'project_id': animation_export.weapon_name(context.scene, namespaced=False),
+        'sid': sid, 'general_sid': general_sid,
+        'player_sid': f'{general_sid}_Player', 'mesh_name': mesh_name,
         'mesh_folder': mesh_folder, 'world_mesh': mesh_path(mesh_folder, f'SM_{mesh_name}'),
         'parts': parts, 'magazines': magazines, 'attachments': attachments, 'animation_dir': animation_dir,
         'anim_name': animation_export.weapon_name(context.scene), 'template': template,
@@ -952,11 +1093,13 @@ def animation_folder(scene, export, output_root, mount):
 def weapon_prototypes(info):
     cfg = info['cfg']
     writer = Writer()
-    writer.begin(info['sid'], f'{{refurl=@BaseGame/ItemPrototypes/WeaponPrototypes.cfg;refkey={base_weapon(cfg)}}}')
+    replacement = getattr(cfg, 'replace_base_weapon', False)
+    writer.begin(info['sid'], '{bpatch}' if replacement else
+                 f'{{refurl=@BaseGame/ItemPrototypes/WeaponPrototypes.cfg;refkey={base_weapon(cfg)}}}')
     writer.line('//Base info')
     writer.line(f'SID = {info["sid"]}')
-    if cfg.localization_sid.strip():
-        writer.line(f'LocalizationSID = {cfg.localization_sid.strip()}')
+    if cfg.localization_sid.strip() and not replacement:
+        writer.line(f'LocalizationSID = {text_key(info)}')
     # Without this the weapon inherits the template's skeletal mesh and the mod's own SK_ asset is never used.
     writer.line(f'MeshPrototypeSID = Gun{info["weapon_id"]}_Skeletal')
     writer.line(f'MeshInWorldPrototypeSID = Gun{info["weapon_id"]}_StaticMesh')
@@ -965,16 +1108,30 @@ def weapon_prototypes(info):
     writer.line(f'Cost = {number(cfg.cost)}')
     writer.line(f'Weight = {number(cfg.weight)}')
     writer.line(f'BaseDurability = {number(cfg.durability)}')
-    writer.line(f'GeneralWeaponSetup = {info["sid"]}')
+    writer.line(f'GeneralWeaponSetup = {info.get("general_sid", info["sid"])}')
     writer.line(f'PlayerWeaponAttributes = {info["player_sid"]}')
     image = image_reference(info, cfg, 'inventory', 'body')
     if image:
         writer.line(f'Icon = {image}')
+    parts = {row['settings'].target_part for row in weapon_upgrades.collect(info)}
+    if parts:
+        patch = '{bpatch}' if replacement else ''
+        writer.begin('SectionSettings', patch)
+        # Native section indices differ from Blender's saved target_part enum order.
+        for index, part in enumerate(('Barrel', 'Handguard', 'Body', 'PistolGrip', 'Stock')):
+            if part in parts:
+                writer.begin(f'[{index}]', patch)
+                writer.line('SectionIsEnabled = true')
+                writer.line(f'UpgradeTargetPartType = EUpgradeTargetPartType::{part}')
+                writer.end()
+        writer.end()
     writer.end()
     return writer.text()
 
 
 def attach_prototypes(info):
+    from . import weapon_references
+    hides = weapon_references.hide_rules(info, weapon_upgrades.collect(info))
     writer = Writer()
     for magazine in info['magazines']:
         if magazine.get('existing_sid'):
@@ -984,6 +1141,7 @@ def attach_prototypes(info):
         writer.begin(mag_sid, f'{{refurl=@BaseGame/ItemPrototypes/AttachPrototypes.cfg;refkey={template}}}')
         writer.line(f'SID = {mag_sid}')
         writer.line(f'MeshPrototypeSID = {mag_sid}Full')
+        writer.line(f'MeshInWorldPrototypeSID = {mag_sid}Full')
         writer.line(f'Cost = {number(0 if magazine["preinstalled"] else magazine["cost"])}')
         writer.line(f'Weight = {number(0 if magazine["preinstalled"] else magazine["weight"])}')
         settings = magazine.get('settings')
@@ -1018,10 +1176,24 @@ def attach_prototypes(info):
         if item.get('existing_sid'):
             continue
         settings = item['settings']
-        writer.begin(item['sid'], '{refurl=@BaseGame/ItemPrototypes/AttachPrototypes.cfg;'
+        framework = item['kind'] in weapon_references.FRAMEWORK_TEMPLATES
+        refurl = (weapon_references.FRAMEWORK_REFURL if framework
+                  else '@BaseGame/ItemPrototypes/AttachPrototypes.cfg')
+        writer.begin(item['sid'], f'{{refurl={refurl};'
                      f'refkey={item["template"]}}}')
         writer.line(f'SID = {item["sid"]}')
         writer.line(f'MeshPrototypeSID = {item["sid"]}')
+        writer.line(f'MeshInWorldPrototypeSID = {item["sid"]}')
+        if framework or item.get('technician_only'):
+            writer.line('bPermanent = true')
+        if hides.get(item['sid']):
+            writer.begin('HideOnAttachPrototypeIDInstalled', '{bskipref}')
+            for index, sid in enumerate(hides[item['sid']]):
+                writer.line(f'[{index}] = {sid}')
+            # Scalar inherited arrays merge by index; overwrite the donor's unused tail too.
+            for index in range(len(hides[item['sid']]), FITTING_WEAPONS_OVERWRITE):
+                writer.line(f'[{index}] = empty')
+            writer.end()
         if item['kind'] == 'iron_sight':
             writer.begin('IronSight')
             writer.begin('MeshArray', '{bskipref}')
@@ -1039,7 +1211,8 @@ def attach_prototypes(info):
         writer.line(f'Weight = {number(settings.weight)}')
         if settings.localization_sid.strip():
             writer.line(f'LocalizationSID = {settings.localization_sid.strip()}')
-        image = image_reference(info, settings, 'standalone', f'Attach{item["name"]}')
+        image = '' if item.get('technician_only') else image_reference(
+            info, settings, 'standalone', f'Attach{item["name"]}')
         if image:
             writer.line(f'Icon = {image}')
         # In game, {bskipref} did not clear this inherited list: a copy of EN_GoloScope_1 listed
@@ -1148,10 +1321,11 @@ def general_setup(info):
     preset = PRESETS[cfg.setup_template]
     projectile = 'P' + cfg.caliber[1:]
     writer = Writer()
-    writer.begin(info['sid'], '{refurl=@BaseGame/WeaponData/WeaponGeneralSetupPrototypes.cfg;'
+    general_sid = info.get('general_sid', info['sid'])
+    writer.begin(general_sid, '{refurl=@BaseGame/WeaponData/WeaponGeneralSetupPrototypes.cfg;'
                  f'refkey={preset["general_ref"]}}}')
     writer.line('//Base info')
-    writer.line(f'SID = {info["sid"]}')
+    writer.line(f'SID = {general_sid}')
     writer.line()
     writer.line('//Ammo')
     writer.line(f'MaxAmmo = {cfg.max_ammo}')
@@ -1281,8 +1455,9 @@ def general_setup(info):
         writer.line(f'Socket = {magazine["socket"]}')
         writer.line('IconPosX = 0')
         writer.line('IconPosY = 0')
-        if not magazine.get('existing_sid'):
-            image = image_reference(info, magazine.get('settings'), 'inventory', f'Mag{magazine["name"]}')
+        settings = magazine.get('settings')
+        image = image_reference(info, settings, 'inventory', f'Mag{magazine["name"]}')
+        if not magazine.get('existing_sid') or (settings and settings.weapon_image_layers):
             writer.line(f"WeaponSpecificIcon = " + (image or
                         f"Texture2D'{GAME_ICONS}/Integral/T_inv_w_integral_{icon}.T_inv_w_integral_{icon}'"))
         writer.end()
@@ -1292,9 +1467,12 @@ def general_setup(info):
         writer.line(f'AttachPrototypeSID = {item["sid"]}')
         if not item.get('existing_sid'):
             writer.line(f'MeshPrototypeSID = {item["sid"]}')
+            writer.line(f'MeshInWorldPrototypeSID = {item["sid"]}')
         writer.line(f'Socket = {item["socket"]}')
         settings = item['settings']
-        properties = json.loads(settings.donor_properties) if settings.donor_properties else {}
+        from . import weapon_references
+        framework = not item.get('existing_sid') and item['kind'] in weapon_references.FRAMEWORK_TEMPLATES
+        properties = json.loads(settings.donor_properties) if settings.donor_properties and not framework else {}
         def property_value(key, value):
             if isinstance(value, dict):
                 writer.begin(key)
@@ -1308,11 +1486,19 @@ def general_setup(info):
             if key in ('AttachPrototypeSID', 'Socket', 'IconPosX', 'IconPosY',
                        'WeaponSpecificIcon', 'RequiredUpgradeIDs', 'BlockingUpgradeIds'):
                 continue
-            if key == 'MeshPrototypeSID' and not item.get('existing_sid'):
+            if key in ('MeshPrototypeSID', 'MeshInWorldPrototypeSID') and not item.get('existing_sid'):
                 continue
             property_value(key, value)
         if item['kind'] == 'silencer' and 'Muzzle' not in properties:
             writer.line('Muzzle = SilencerMuzzle')
+        from . import weapon_references
+        _targets, static = weapon_references.hide_targets(
+            info, settings.hide_default_mesh, item['name'] + ' replaces')
+        if static:
+            writer.begin('HideStaticMeshParts', '{bskipref}')
+            for hide_index, target in enumerate(static):
+                writer.line(f'[{hide_index}] = {target}')
+            writer.end()
         writer.line('IconPosX = 0')
         writer.line('IconPosY = 0')
         # Donor overlays depict a different weapon; only layers rendered for this weapon are used.
@@ -1332,12 +1518,12 @@ def general_setup(info):
         for index, magazine in enumerate(preinstalled):
             writer.begin(f'[{index}]')
             writer.line(f'AttachSID = {magazine_sid(info, magazine)}')
-            writer.line('bHiddenInInventory = true')
+            writer.line('bHiddenInInventory = false')
             writer.end()
         for index, item in enumerate(installed_attachments, start=len(preinstalled)):
             writer.begin(f'[{index}]')
             writer.line(f'AttachSID = {item["sid"]}')
-            writer.line('bHiddenInInventory = true')
+            writer.line('bHiddenInInventory = false')
             writer.end()
         writer.end()
     else:
@@ -1364,7 +1550,7 @@ def general_setup(info):
 
 def text_key(info):
     """SID stem the game reads the name and description from."""
-    return info['cfg'].localization_sid.strip() or info['sid']
+    return info['cfg'].localization_sid.strip() or info.get('general_sid', info['sid'])
 
 
 def image_reference(info, settings, family, token):
@@ -1378,7 +1564,8 @@ def image_reference(info, settings, family, token):
 def localization_entries(info):
     """Name and description entries in the mod text asset's {SID, LanguagesToLocalizedStrings} shape."""
     entries = []
-    targets = [(info['cfg'], text_key(info))]
+    targets = ([] if getattr(info['cfg'], 'replace_base_weapon', False)
+               else [(info['cfg'], text_key(info))])
     targets += [(item['settings'], f'Gun{info["weapon_id"]}_Mag{item["name"]}')
                 for item in info.get('magazines', [])
                 if item.get('settings') and not item['preinstalled'] and not item.get('existing_sid')]
@@ -1425,6 +1612,13 @@ def cfg_files(info):
         os.path.join(base, 'WeaponData', 'WeaponGeneralSetupPrototypes',
                      f'{name}WeaponGeneralSetupPrototypes.cfg'): general_setup(info),
     }
+    replacement_path = os.path.join('GameLite', 'GameData', 'ItemPrototypes',
+                                   f'{info["mod"]}_{info.get("project_id", name)}WeaponReplacement.cfg')
+    files[replacement_path] = '// Generated by Arsenal. Base weapon replacement is disabled.\n'
+    if getattr(info['cfg'], 'replace_base_weapon', False):
+        path = os.path.join(base, 'ItemPrototypes', f'{name}WeaponPrototypes.cfg')
+        files[replacement_path] = files[path]
+        files[path] = '// Generated by Arsenal. Base weapon replacement; no additional weapon item.\n'
     files.update(weapon_upgrades.files(info))
     files.update(weapon_distribution.files(info))
     references = [item for item in info.get('attachments', []) if item.get('existing_sid')]
@@ -1436,7 +1630,7 @@ def cfg_files(info):
         writer.end()
         writer.end()
     files[os.path.join('GameLite', 'GameData', 'ItemPrototypes',
-                       f'{info["mod"]}_{name}AttachmentCompatibility.cfg')] = writer.text()
+                       f'{info["mod"]}_{info.get("project_id", name)}AttachmentCompatibility.cfg')] = writer.text()
     localization = localization_json(info)
     if localization:
         files[os.path.join('Localization', f'{info["mod"]}-{name}-localization.json')] = localization
@@ -1448,12 +1642,22 @@ def write_cfg_files(context):
     if not info['output_root']:
         raise RuntimeError('Choose an output folder.')
     written = []
+    from .animation_cache import AssetCache
+    cache = AssetCache(info['output_root'])
     for relative, text in cfg_files(info).items():
         path = os.path.join(info['output_root'], relative)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'w', encoding='utf-8', newline='\n') as handle:
-            handle.write(text)
+        key = os.path.normcase(os.path.abspath(path))
+        if not cache.is_current(key, payload=text):
+            with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+                handle.write(text)
+            cache.record(key, payload=text)
+        elif not os.path.isfile(path):
+            with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+                handle.write(text)
+            cache.record(key, payload=text)
         written.append(path)
+    cache.save()
     return written, info
 
 
@@ -1478,6 +1682,8 @@ def export_cfg_files(operator, context):
                    'will not appear on the weapon icon. Render or select its image layer.')
     if not info['magazines']:
         report(operator, {'WARNING'}, 'No separate magazine meshes found; magazine entries were skipped.')
+    if cfg.replace_base_weapon:
+        return written, info
     if not localization_entries(info):
         report(operator, {'WARNING'}, 'No weapon name entered; the game will show the raw SID.')
     elif not any(entry.language == 'en' and entry.name.strip() for entry in info['cfg'].texts):
@@ -1531,6 +1737,8 @@ def fill_magazine_list(cfg, others):
         entry.empty_object = found['empty']
         entry.preinstalled = found['preinstalled']
         entry.capacity = cfg.max_ammo
+        if cfg.setup_template == 'TemplateSMG':
+            entry.socket = 'jnt_clip_base'
     cfg.active_magazine = 0
     return len(cfg.magazines)
 
@@ -1617,7 +1825,7 @@ class ARSENAL_OT_CfgClearText(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def draw_localization(layout, settings, magazine_index=-1, attachment_index=-1, upgrade_index=-1):
+def draw_localization(layout, settings, magazine_index=-1, attachment_index=-1, upgrade_index=-1, *, advanced=True):
     row = layout.row(align=True)
     row.prop(settings, 'text_language', text='')
     clear = row.operator('object.arsenal_cfg_clear_text', text='', icon='X')
@@ -1625,7 +1833,7 @@ def draw_localization(layout, settings, magazine_index=-1, attachment_index=-1, 
     clear.upgrade_index = upgrade_index
     layout.prop(settings, 'text_name')
     layout.prop(settings, 'text_description')
-    if upgrade_index < 0:
+    if upgrade_index < 0 and advanced:
         layout.prop(settings, 'localization_sid')
     done = [entry.language for entry in settings.texts if entry.name.strip() or entry.description.strip()]
     if done:
@@ -1642,7 +1850,8 @@ class ARSENAL_OT_CfgAttachmentEdit(bpy.types.Operator):
     @classmethod
     def description(cls, context, properties):
         if properties.remove:
-            return 'Remove the selected custom attachment settings, not its mesh or exported files'
+            return ('Remove the selected attachment settings, not its mesh or exported files. '
+                    'Installation upgrades are kept for review under Unlinked Attachment Upgrades.')
         return 'Add an attachment: reference an existing game item or assign a custom mesh and base behaviour'
 
     def execute(self, context):
@@ -1651,7 +1860,36 @@ class ARSENAL_OT_CfgAttachmentEdit(bpy.types.Operator):
             if not 0 <= cfg.active_attachment < len(cfg.attachments):
                 report(self, {'ERROR'}, 'Select a custom attachment to remove.')
                 return {'CANCELLED'}
+            from . import weapon_references
+            attachment = cfg.attachments[cfg.active_attachment]
+            removed = weapon_references.aliases(attachment)
+            weapon_id = animation_export.weapon_name(context.scene)
+            records = [{'settings': item, 'sid': item.existing_sid.strip() if item.use_existing
+                        else f'Gun{weapon_id}_Attach{item.name}'} for item in cfg.attachments]
+            local_values = [item.hide_default_mesh for item in cfg.attachments]
+            local_values.extend(item.replace_default_mesh for item in cfg.upgrades)
+            local_values.extend(item.attachments for item in cfg.upgrades if not item.allow_external)
+            legacy_removed = set()
+            for value in local_values:
+                for ref in (ref.strip() for ref in value.split(',')):
+                    matches = weapon_references.attachment_matches(records, ref, legacy=True)
+                    if len(matches) == 1 and matches[0]['settings'] == attachment:
+                        legacy_removed.add(ref)
             cfg.attachments.remove(cfg.active_attachment)
+            for item in cfg.attachments:
+                item.hide_default_mesh = ', '.join(
+                    ref.strip() for ref in item.hide_default_mesh.split(',')
+                    if ref.strip() and ref.strip() not in removed | legacy_removed)
+            for item in cfg.upgrades:
+                removed_refs = removed if item.allow_external else removed | legacy_removed
+                removed_installation = any(value.strip() in removed_refs for value in item.attachments.split(','))
+                for field in ('attachments', 'replace_default_mesh'):
+                    field_refs = removed | legacy_removed if field == 'replace_default_mesh' else removed_refs
+                    setattr(item, field, ', '.join(
+                        ref.strip() for ref in getattr(item, field).split(',')
+                        if ref.strip() and ref.strip() not in field_refs))
+                if removed_installation and not item.attachments.strip():
+                    item.has_mesh = True
             cfg.active_attachment = max(0, cfg.active_attachment - 1)
         else:
             item = cfg.attachments.add()
@@ -1669,6 +1907,8 @@ class ARSENAL_OT_CfgUpgradeEdit(bpy.types.Operator):
     bl_label = 'Edit Custom Upgrade Tree'
     bl_description = 'Edit only this weapon\'s custom upgrade settings; shared base-game upgrades are never modified'
     bl_options = {'REGISTER', 'UNDO'}
+    upgrade_index: bpy.props.IntProperty(default=-1)
+    confirm_removal: bpy.props.BoolProperty(default=False, options={'SKIP_SAVE'})
     action: bpy.props.EnumProperty(items=[
         ('ADD', 'Add Upgrade', 'Add a new upgrade based on the selected upgrade'),
         ('REMOVE', 'Remove Upgrade', 'Remove the selected upgrade; repair references to its ID afterwards'),
@@ -1681,7 +1921,7 @@ class ARSENAL_OT_CfgUpgradeEdit(bpy.types.Operator):
     @classmethod
     def description(cls, context, properties):
         return {
-            'ADD': 'Add an upgrade seeded from the selected donor; set a unique ID, text, effects and dependencies',
+            'ADD': 'Create a gameplay upgrade without a mesh, then set its name, effects, price and requirements',
             'REMOVE': 'Remove the selected custom upgrade; update any prerequisites or exclusions referring to its ID',
             'RESET': 'Replace the custom tree, text and image assignments with current template defaults',
             'ADD_EFFECT': 'Add a base-game effect or a mod-owned numerical effect to this upgrade',
@@ -1690,21 +1930,31 @@ class ARSENAL_OT_CfgUpgradeEdit(bpy.types.Operator):
         }[properties.action]
 
     def invoke(self, context, event):
-        if self.action == 'RESET':
+        if self.action == 'RESET' or (self.action == 'REMOVE' and self.confirm_removal):
             return context.window_manager.invoke_confirm(self, event)
         return self.execute(context)
 
     def execute(self, context):
         cfg = context.scene.arsenal_cfg
+        index = self.upgrade_index if self.upgrade_index >= 0 else cfg.active_upgrade
+        if self.action == 'ADD':
+            donors = PRESETS[cfg.setup_template]['upgrades']
+            template = (cfg.upgrades[index].template_sid if 0 <= index < len(cfg.upgrades)
+                        else donors[0] if donors else '')
+            if not template:
+                report(self, {'ERROR'}, 'This weapon template has no technician upgrade donors.')
+                return {'CANCELLED'}
+            try:
+                upgrade_editor.enable_upgrades(cfg)
+            except RuntimeError as error:
+                report(self, {'ERROR'}, str(error))
+                return {'CANCELLED'}
         if cfg.keep_upgrades:
             report(self, {'ERROR'}, 'Uncheck Use Base Weapon Upgrade Tree before editing a custom tree.')
             return {'CANCELLED'}
         if self.action == 'RESET':
             weapon_upgrades.seed_tree(cfg)
         elif self.action == 'ADD':
-            template = (cfg.upgrades[cfg.active_upgrade].template_sid
-                        if 0 <= cfg.active_upgrade < len(cfg.upgrades) else
-                        PRESETS[cfg.setup_template]['upgrades'][0])
             used = {item.name for item in cfg.upgrades}
             index = 1
             while f'Upgrade{index}' in used:
@@ -1712,14 +1962,22 @@ class ARSENAL_OT_CfgUpgradeEdit(bpy.types.Operator):
             item = cfg.upgrades.add()
             item.name, item.template_sid = f'Upgrade{index}', template
             cfg.active_upgrade = len(cfg.upgrades) - 1
-        elif not 0 <= cfg.active_upgrade < len(cfg.upgrades):
+            cfg.editor_tab = 'UPGRADES'
+        elif not 0 <= index < len(cfg.upgrades):
             report(self, {'ERROR'}, 'Select a custom upgrade first.')
             return {'CANCELLED'}
         elif self.action == 'REMOVE':
-            cfg.upgrades.remove(cfg.active_upgrade)
+            from . import weapon_references
+            removed = cfg.upgrades[index]
+            removed_refs = weapon_references.aliases(removed)
+            cfg.upgrades.remove(index)
+            for item in cfg.upgrades:
+                for attr in ('required', 'blocking', 'interchangeable'):
+                    values = [value.strip() for value in getattr(item, attr).split(',') if value.strip()]
+                    setattr(item, attr, ', '.join(value for value in values if value not in removed_refs))
             cfg.active_upgrade = max(0, cfg.active_upgrade - 1)
         else:
-            item = cfg.upgrades[cfg.active_upgrade]
+            item = cfg.upgrades[index]
             if self.action == 'ADD_EFFECT':
                 effect = item.effects.add()
                 weapon_upgrades.effect_changed(effect, context)
@@ -1741,82 +1999,226 @@ class ARSENAL_UL_CfgUpgradeEffects(bpy.types.UIList):
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
         kind = weapon_upgrades.effect_type(item)
         label = weapon_upgrades.EFFECT_HELP[kind][0]
-        if item.custom:
+        if kind not in weapon_upgrades.NON_NUMERIC:
             suffix = '%' if item.percent else ''
-            value = (f'{item.value_min:g} to {item.value_max:g}' if item.use_range else f'{item.value:g}')
-            label += f': {value}{suffix}'
-        else:
-            label += f' ({item.prototype})'
+            value = (f'{item.value_min:+g} to {item.value_max:+g}' if item.use_range else f'{item.value:+g}')
+            label += f'  {value}{suffix}'
         layout.label(text=label)
 
 
-def draw_upgrades(layout, context):
+class ARSENAL_UL_CfgReferenceChoices(bpy.types.UIList):
+    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
+        layout.prop(item, 'selected', text=item.name)
+
+    def filter_items(self, context, data, propname):
+        flags = bpy.types.UI_UL_list.filter_items_by_name(
+            self.filter_name, self.bitflag_filter_item, getattr(data, propname),
+            reverse=self.use_filter_invert)
+        return flags, []
+
+
+class ARSENAL_OT_CfgReferences(bpy.types.Operator):
+    bl_idname = 'object.arsenal_cfg_references'
+    bl_label = 'Choose Parts or Upgrades'
+    bl_description = 'Choose the parts or upgrades used by this setting'
+    bl_options = {'REGISTER', 'UNDO'}
+    attachment_index: bpy.props.IntProperty(default=-1)
+    upgrade_index: bpy.props.IntProperty(default=-1)
+    field: bpy.props.StringProperty()
+    replace_links: bpy.props.BoolProperty(default=False, options={'SKIP_SAVE'})
+    choices: bpy.props.CollectionProperty(type=ARSENAL_CfgReferenceChoice)
+    active: bpy.props.IntProperty()
+    external: bpy.props.StringProperty(
+        name='Manual / External IDs',
+        description='Advanced comma-separated IDs; unresolved existing entries are retained here, never discarded')
+
+    @classmethod
+    def description(cls, context, properties):
+        if properties.field == 'attachments' and properties.replace_links:
+            return ('Choose the attachment this upgrade should install instead of its saved installation links. '
+                    'Its effects, price and other settings are kept.')
+        return {
+            'hide_default_mesh': 'Choose the parts that disappear when this attachment is fitted. '
+                                 'You can select more than one, such as a barrel and handguard.',
+            'replace_default_mesh': 'Choose the parts that disappear when this upgrade is installed. '
+                                    'You can select more than one.',
+            'required': 'Choose upgrades that must be installed before this upgrade becomes available.',
+            'blocking': 'Choose upgrades that cannot be installed together with this upgrade.',
+            'interchangeable': 'Choose upgrades that share an installation slot with this upgrade.',
+            'attachments': 'Choose the attachments this upgrade installs on the weapon.',
+        }.get(properties.field, cls.bl_description)
+
+    def owner(self, cfg):
+        if self.upgrade_index >= 0:
+            if self.attachment_index >= 0 or self.upgrade_index >= len(cfg.upgrades):
+                raise RuntimeError('Select one valid upgrade first.')
+            if self.field not in ('required', 'blocking', 'interchangeable', 'attachments', 'replace_default_mesh'):
+                raise RuntimeError('Invalid upgrade reference field.')
+            return cfg.upgrades[self.upgrade_index]
+        if self.field != 'hide_default_mesh' or not 0 <= self.attachment_index < len(cfg.attachments):
+            raise RuntimeError('Invalid attachment reference field.')
+        return cfg.attachments[self.attachment_index]
+
+    def invoke(self, context, event):
+        from . import weapon_references as refs
+        cfg = context.scene.arsenal_cfg
+        try:
+            owner = self.owner(cfg)
+        except RuntimeError as exc:
+            report(self, {'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        old = ([] if self.replace_links else
+               [value.strip() for value in getattr(owner, self.field).split(',') if value.strip()])
+        dependency = self.field in ('required', 'blocking', 'interchangeable')
+        hide = self.field in ('hide_default_mesh', 'replace_default_mesh')
+        items = cfg.upgrades if dependency else cfg.attachments
+        weapon_id = animation_export.weapon_name(context.scene)
+        hide_selected = {}
+        if hide:
+            records = [{'settings': item, 'sid': item.existing_sid.strip() if item.use_existing
+                        else f'Gun{weapon_id}_Attach{item.name}'} for item in items]
+            for value in old:
+                matches = refs.attachment_matches(records, value, legacy=True)
+                if len(matches) == 1:
+                    hide_selected[value] = matches[0]['settings']
+        self.choices.clear()
+        consumed = set()
+        for item in items:
+            if item == owner or (hide and item.use_existing):
+                continue
+            aliases = refs.aliases(item)
+            if not dependency:
+                sid = item.existing_sid.strip() if item.use_existing else f'Gun{weapon_id}_Attach{item.name}'
+                aliases.add(sid)
+                template = item.template_sid.strip()
+                if template and sum(other.template_sid.strip() == template for other in items) == 1:
+                    aliases.add(template)
+            if hide:
+                aliases.update(value for value, target in hide_selected.items() if target == item)
+            elif self.field == 'attachments' and not owner.allow_external:
+                aliases.update(value for value in old if refs.legacy_attachment_reference(item, value))
+            selected = set(old) & aliases
+            choice = self.choices.add()
+            choice.name, choice.value = upgrade_editor.display_name(item), refs.token(item)
+            choice.selected = bool(selected)
+            consumed.update(selected)
+        if dependency:
+            for row in weapon_upgrades.DEFAULTS['templates'].get(cfg.setup_template, ()):
+                choice = self.choices.add()
+                choice.name = 'Base: ' + row['sid'].split('_Upgrade_', 1)[-1].replace('_', ' ')
+                choice.value = row['sid']
+                choice.selected = row['sid'] in old
+                consumed.add(row['sid'])
+        self.external = ', '.join(ref for ref in old if ref not in consumed)
+        return context.window_manager.invoke_props_dialog(self, width=560)
+
+    def draw(self, context):
+        self.layout.template_list('ARSENAL_UL_CfgReferenceChoices', '', self, 'choices',
+                                  self, 'active', rows=10)
+        if context.scene.arsenal_cfg.advanced_editing:
+            self.layout.prop(self, 'external')
+            self.layout.label(text='Manual external attachment IDs require Allow External Attachment SIDs.', icon='INFO')
+        elif self.external:
+            self.layout.label(text='Additional saved references are preserved. Review them in Advanced Editing.', icon='INFO')
+
+    def execute(self, context):
+        from . import weapon_references as refs
+        try:
+            values = [choice.value for choice in self.choices if choice.selected]
+            values.extend(refs.split(self.external, self.field))
+            refs.split(', '.join(values), self.field)
+            if self.replace_links and self.field == 'attachments' and not values:
+                raise RuntimeError('Choose at least one attachment, or cancel to keep the saved installation.')
+            setattr(self.owner(context.scene.arsenal_cfg), self.field, ', '.join(values))
+            if self.replace_links and self.field == 'attachments':
+                upgrade_editor.select_upgrade(context.scene.arsenal_cfg, self.upgrade_index)
+        except (RuntimeError, IndexError) as exc:
+            report(self, {'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+def draw_references(layout, cfg, item, field, label, *, attachment_index=-1, upgrade_index=-1):
+    from . import weapon_references as refs
+    names = {alias: upgrade_editor.display_name(other) for other in (*cfg.attachments, *cfg.upgrades)
+             for alias in refs.aliases(other)}
+    selected = ', '.join(names.get(value.strip(), value.strip() if cfg.advanced_editing else 'Existing item')
+                         for value in getattr(item, field).split(',') if value.strip()) or 'None'
+    row = layout.row(align=True)
+    row.label(text=f'{label}: {selected}')
+    button = row.operator('object.arsenal_cfg_references', text='Select...', icon='DOWNARROW_HLT')
+    button.attachment_index, button.upgrade_index = attachment_index, upgrade_index
+    button.field = field
+    button.replace_links = False
+
+
+from . import weapon_references as _references
+_DONOR_CHOICES = tuple((sid, f'{sid} ({kind})', f'Inherits native {kind} behaviour', index)
+                      for index, (sid, kind) in enumerate(sorted(_references.DONORS.items())))
+
+
+def _donor_choices(self, context):
+    if context is None:
+        return []
     cfg = context.scene.arsenal_cfg
-    if cfg.keep_upgrades:
-        return
-    layout.label(text='Custom Upgrade Tree (mod-owned)')
-    if cfg.upgrade_template != cfg.setup_template:
-        layout.label(text='Tree retains the previous template; Reset replaces it.', icon='INFO')
-    layout.operator('object.arsenal_cfg_upgrade_edit', text='Reset Tree to Template').action = 'RESET'
-    row = layout.row()
-    row.template_list('ARSENAL_UL_CfgMagazines', 'upgrades', cfg, 'upgrades', cfg, 'active_upgrade', rows=4)
-    buttons = row.column(align=True)
-    for action, icon in (('ADD', 'ADD'), ('REMOVE', 'REMOVE')):
-        buttons.operator('object.arsenal_cfg_upgrade_edit', text='', icon=icon).action = action
-    if not 0 <= cfg.active_upgrade < len(cfg.upgrades):
-        return
-    item = cfg.upgrades[cfg.active_upgrade]
-    layout.label(text=f'Based on: {item.template_sid}')
-    for name in ('name', 'base_cost', 'target_part', 'horizontal', 'vertical', 'connection_lines',
-                 'modification', 'hidden_without_item', 'required', 'blocking', 'interchangeable',
-                 'required_items', 'skills', 'keep_restrictions', 'attachments'):
-        layout.prop(item, name)
-    box = layout.box()
-    box.label(text='Upgrade Name & Description (blank retains donor text)')
-    draw_localization(box, item, upgrade_index=cfg.active_upgrade)
-    box = layout.box()
-    box.label(text='Upgrade Illustration')
-    if item.image:
-        box.template_icon(icon_value=item.image.preview_ensure().icon_id, scale=6)
-    else:
-        box.label(text='Uses donor image')
-    row = box.row(align=True)
-    select = row.operator('arsenal.inventory_image_file', text='Select Image', icon='FILE_FOLDER')
-    select.upgrade_index = cfg.active_upgrade
-    select.magazine_index, select.attachment_index, select.family = -1, -1, 'upgrade'
-    select.stock_attachment = 'NONE'
-    row.operator('object.arsenal_cfg_upgrade_edit', text='', icon='X').action = 'CLEAR_IMAGE'
-    box = layout.box()
-    box.label(text='Functionality')
-    row = box.row()
-    row.template_list('ARSENAL_UL_CfgUpgradeEffects', '', item, 'effects', item, 'active_effect', rows=3)
-    buttons = row.column(align=True)
-    for action, icon in (('ADD_EFFECT', 'ADD'), ('REMOVE_EFFECT', 'REMOVE')):
-        buttons.operator('object.arsenal_cfg_upgrade_edit', text='', icon=icon).action = action
-    if 0 <= item.active_effect < len(item.effects):
-        effect = item.effects[item.active_effect]
-        kind = weapon_upgrades.effect_type(effect)
-        box.prop(effect, 'effect_type')
-        for line in textwrap.wrap(weapon_upgrades.EFFECT_HELP[kind][1], width=55):
-            box.label(text=line)
-        if kind in weapon_upgrades.NON_NUMERIC:
-            box.prop(effect, 'behaviour')
-            box.label(text='Uses the selected game behaviour; no numerical override.')
-        else:
-            box.prop(effect, 'custom')
-            if effect.custom:
-                box.prop(effect, 'percent')
-                box.prop(effect, 'use_range')
-                if effect.use_range:
-                    box.prop(effect, 'value_min')
-                    box.prop(effect, 'value_max')
-                else:
-                    box.prop(effect, 'value')
-                for name in ('beneficial', 'show_effect'):
-                    box.prop(effect, name)
-            box.prop(effect, 'advanced')
-            if effect.advanced:
-                box.prop(effect, 'prototype')
+    index = cfg.active_attachment if self.attachment_index < 0 else self.attachment_index
+    if not 0 <= index < len(cfg.attachments):
+        return []
+    item = cfg.attachments[index]
+    if item.kind in _references.FRAMEWORK_TEMPLATES:
+        return []
+    game = next(game for key, _label, game, _number in ATTACHMENT_KINDS if key == item.kind)
+    return [choice for choice in _DONOR_CHOICES if _references.DONORS[choice[0]] == game
+            or item.kind == 'internal']
+
+
+class ARSENAL_OT_CfgDonor(bpy.types.Operator):
+    bl_idname = 'object.arsenal_cfg_donor'
+    bl_label = 'Select Behaviour Donor'
+    bl_description = 'Choose a verified native behaviour donor matching the attachment Type'
+    bl_options = {'REGISTER', 'UNDO'}
+    bl_property = 'donor'
+    attachment_index: bpy.props.IntProperty(default=-1)
+    donor: bpy.props.EnumProperty(items=_donor_choices)
+
+    def invoke(self, context, event):
+        if self.attachment_index < 0:
+            self.attachment_index = context.scene.arsenal_cfg.active_attachment
+        if not 0 <= self.attachment_index < len(context.scene.arsenal_cfg.attachments):
+            report(self, {'ERROR'}, 'Select a custom attachment first.')
+            return {'CANCELLED'}
+        item = context.scene.arsenal_cfg.attachments[self.attachment_index]
+        if item.kind in _references.FRAMEWORK_TEMPLATES:
+            report(self, {'INFO'}, 'This Type selects its PP Weapon Framework template automatically.')
+            return {'CANCELLED'}
+        choices = _donor_choices(self, context)
+        if not choices:
+            report(self, {'ERROR'}, 'No verified donors for this Type. Use Ammo & Magazines for '
+                   'magazines, or explicitly supply an external behaviour SID.')
+            return {'CANCELLED'}
+        current = context.scene.arsenal_cfg.attachments[self.attachment_index].template_sid
+        self.donor = current if any(choice[0] == current for choice in choices) else choices[0][0]
+        context.window_manager.invoke_search_popup(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        cfg = context.scene.arsenal_cfg
+        index = cfg.active_attachment if self.attachment_index < 0 else self.attachment_index
+        if not 0 <= index < len(cfg.attachments) or not self.donor:
+            report(self, {'ERROR'}, 'Select a custom attachment and a behaviour donor first.')
+            return {'CANCELLED'}
+        item = cfg.attachments[index]
+        try:
+            _references.validate_donor(item, self.donor)
+        except RuntimeError as exc:
+            report(self, {'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        item.template_sid = self.donor
+        return {'FINISHED'}
+
+
+def draw_upgrades(layout, context):
+    upgrade_editor.draw_upgrade(layout, context)
 
 
 class ARSENAL_PT_CfgText(_CfgSubPanel, bpy.types.Panel):
@@ -1827,6 +2229,10 @@ class ARSENAL_PT_CfgText(_CfgSubPanel, bpy.types.Panel):
     def draw(self, context):
         cfg = context.scene.arsenal_cfg
         layout = self.layout
+        if cfg.replace_base_weapon:
+            layout.label(text='Original weapon name and description are retained.', icon='INFO')
+            layout.label(text='The English name in Set Up still names this project and its assets.')
+            return
         row = layout.row(align=True)
         row.prop(cfg, 'text_language', text='')
         clear = row.operator('object.arsenal_cfg_clear_text', text='', icon='X')
@@ -1873,7 +2279,9 @@ class ARSENAL_PT_CfgIdentity(_CfgSubPanel, bpy.types.Panel):
     def draw(self, context):
         export = context.scene.arsenal_export
         cfg = context.scene.arsenal_cfg
-        self.props(context, ('cost', 'weight', 'durability', 'durability_per_shot'))
+        self.props(context, ('replace_base_weapon', 'cost', 'weight', 'durability', 'durability_per_shot'))
+        if cfg.replace_base_weapon:
+            self.layout.label(text=f'Replaces {base_weapon(cfg)}; no new weapon item.', icon='INFO')
         try:
             weapon_id, sid = weapon_names(context.scene, export, cfg)
             box = self.layout.box()
@@ -1935,6 +2343,14 @@ class ARSENAL_PT_CfgAmmo(_CfgSubPanel, bpy.types.Panel):
         cfg = context.scene.arsenal_cfg
         layout = self.layout
         self.props(context, ('max_ammo', 'caliber', 'dead_ammo_min', 'dead_ammo_max'))
+        layout.prop(cfg, 'native_magazine_features')
+        if cfg.native_magazine_features:
+            options = layout.box()
+            options.label(text='Optional Native Magazine Features', icon='SETTINGS')
+            options.prop(cfg, 'native_visible_rounds')
+            options.prop(cfg, 'native_ammo_check')
+            options.prop(cfg, 'native_inspect')
+            options.prop(cfg, 'native_emergency_reload')
         layout.label(text='Magazines (empty list = detect automatically)')
         row = layout.row()
         row.template_list('ARSENAL_UL_CfgMagazines', '', cfg, 'magazines', cfg, 'active_magazine', rows=3)
@@ -1976,12 +2392,15 @@ class ARSENAL_PT_CfgAmmo(_CfgSubPanel, bpy.types.Panel):
                 col.prop(item, name)
             if item.use_existing:
                 layout.label(text='Defined by the owning mod; it must support this weapon.')
+                col.prop(item, 'weapon_image_layers')
+                if item.weapon_image_layers:
+                    col.prop(item, 'full_object', text='Preview Full Mesh')
             elif not item.preinstalled:
                 box = layout.box()
                 box.label(text='Magazine Name & Description')
                 draw_localization(box, item, magazine_index=cfg.active_magazine)
             from . import inventory_images
-            if not item.use_existing:
+            if not item.use_existing or item.weapon_image_layers:
                 inventory_images.draw_images(layout, context, cfg.active_magazine)
 
 
@@ -1990,89 +2409,41 @@ class ARSENAL_PT_CfgAttachments(_CfgSubPanel, bpy.types.Panel):
     bl_order = 5
 
     def draw(self, context):
-        cfg = context.scene.arsenal_cfg
-        kinds = {item.kind for item in cfg.attachments}
-        self.props(context, tuple(name for name, kind in (
-            ('allow_silencer', 'silencer'), ('allow_laser', 'laser')) if kind not in kinds)
-                   + ('keep_upgrades',))
-        layout = self.layout
-        if not cfg.keep_upgrades:
-            draw_upgrades(layout.box(), context)
-        from . import inventory_images
-        for kind, _sid, settings in inventory_images.stock_attachments(cfg):
-            box = layout.box()
-            box.label(text=f'Stock {kind} image layers')
-            box.prop(settings, 'mesh_object', text='Preview Mesh')
-            box.label(text='Preview only: does not replace the game attachment mesh.')
-            inventory_images.draw_images(box, context, stock_attachment=kind)
-        layout.label(text='Reference existing items, or supply your own meshes.')
-        row = layout.row()
-        row.template_list('ARSENAL_UL_CfgMagazines', 'attachments', cfg, 'attachments',
-                          cfg, 'active_attachment', rows=2)
-        buttons = row.column(align=True)
-        buttons.operator('object.arsenal_cfg_attachment_edit', text='', icon='ADD').remove = False
-        buttons.operator('object.arsenal_cfg_attachment_edit', text='', icon='REMOVE').remove = True
-        if len(cfg.attachments):
-            layout.operator('arsenal.inventory_render_attachments', icon='RENDER_STILL')
-        if 0 <= cfg.active_attachment < len(cfg.attachments):
-            item = cfg.attachments[cfg.active_attachment]
-            for name in ('name', 'kind', 'use_existing'):
-                layout.prop(item, name)
-            if item.use_existing:
-                layout.prop(item, 'existing_sid')
-            else:
-                layout.prop(item, 'template_sid')
-            layout.prop(item, 'mesh_object', text='Preview Mesh' if item.use_existing else 'Mesh')
-            layout.prop(item, 'socket')
-            layout.prop(item, 'preinstalled')
-            if not item.use_existing:
-                if item.kind == 'iron_sight':
-                    layout.prop(item, 'front_object')
-                    layout.prop(item, 'front_socket')
-                if item.kind == 'scope':
-                    box = layout.box()
-                    box.label(text='Reticle Image (optional)')
-                    box.template_ID(item, 'reticle_image', open='image.open')
-                    box.label(text='White on black, 256 x 256; the glow is generated.')
-                    box.prop(item, 'reticle_custom_colours')
-                    if item.reticle_custom_colours:
-                        for colour, intensity in (('reticle_colour', 'reticle_colour_intensity'),
-                                                  ('reticle_glow_colour', 'reticle_glow_intensity')):
-                            row = box.row(align=True)
-                            row.prop(item, colour)
-                            row.prop(item, intensity)
-                        box.prop(item, 'reticle_brightness')
-                        box.prop(item, 'reticle_nvg_brightness')
-                    box.label(text='Replaces the reticle on the *_mark material slot.')
-                for name in ('cost', 'weight'):
-                    layout.prop(item, name)
-                layout.label(text='Mesh must be weighted to a mapped weapon bone.')
-                draw_localization(layout.box(), item, attachment_index=cfg.active_attachment)
-            inventory_images.draw_images(layout, context, attachment_index=cfg.active_attachment)
+        upgrade_editor.draw(self.layout, context)
 
 
 class ARSENAL_PT_CfgTraders(_CfgSubPanel, bpy.types.Panel):
     bl_label = 'Trader Inventories'
+    bl_parent_id = 'ARSENAL_PT_CfgAttachments'
     bl_order = 6
+
+    @classmethod
+    def poll(cls, context):
+        return context.scene.arsenal_cfg.editor_tab == 'ECONOMY'
 
     def draw(self, context):
         cfg = context.scene.arsenal_cfg
         layout = self.layout
+        if cfg.replace_base_weapon:
+            layout.label(text='Base weapon stock is unchanged; custom attachments only.', icon='INFO')
         layout.prop(cfg, 'stock_custom_attachments')
         layout.prop(cfg, 'distribution_trader', text='')
-        layout.prop(cfg, 'trader_enabled')
+        layout.prop(cfg, 'trader_enabled', text='Stock Custom Attachments' if cfg.replace_base_weapon
+                    else 'Stocks this weapon')
         col = layout.column()
         col.enabled = cfg.trader_enabled
         col.prop(cfg, 'trader_chance')
-        for minimum, maximum in (('min_quantity', 'max_quantity'), ('min_condition', 'max_condition')):
-            row = col.row(align=True)
-            row.prop(cfg, f'trader_{minimum}')
-            row.prop(cfg, f'trader_{maximum}')
-        col.prop(cfg, 'trader_sell_unloaded')
+        if not cfg.replace_base_weapon:
+            for minimum, maximum in (('min_quantity', 'max_quantity'), ('min_condition', 'max_condition')):
+                row = col.row(align=True)
+                row.prop(cfg, f'trader_{minimum}')
+                row.prop(cfg, f'trader_{maximum}')
+            col.prop(cfg, 'trader_sell_unloaded')
         activation = weapon_distribution.trader_activation(cfg)
         if activation != 1:
             col.label(text=f'Existing stock-pool chance: {activation * 100:g}%', icon='INFO')
-        col.label(text=f'Effective stock chance: {cfg.trader_chance * activation:g}%')
+        if not cfg.replace_base_weapon:
+            col.label(text=f'Effective stock chance: {cfg.trader_chance * activation:g}%')
         if cfg.stock_custom_attachments:
             col.label(text=f'Custom attachment chance: {cfg.trader_chance * activation / 2:g}%')
         if cfg.trader_min_quantity > cfg.trader_max_quantity:
@@ -2083,11 +2454,19 @@ class ARSENAL_PT_CfgTraders(_CfgSubPanel, bpy.types.Panel):
 
 class ARSENAL_PT_CfgNPCs(_CfgSubPanel, bpy.types.Panel):
     bl_label = 'NPC Inventories'
+    bl_parent_id = 'ARSENAL_PT_CfgAttachments'
     bl_order = 7
+
+    @classmethod
+    def poll(cls, context):
+        return context.scene.arsenal_cfg.editor_tab == 'ECONOMY'
 
     def draw(self, context):
         cfg = context.scene.arsenal_cfg
         layout = self.layout
+        if cfg.replace_base_weapon:
+            layout.label(text='Uses existing base weapon NPC distribution.', icon='INFO')
+            return
         layout.prop(cfg, 'distribution_faction', text='')
         split = layout.split(factor=0.5)
         roles = weapon_distribution.available_roles(cfg.distribution_faction)
@@ -2109,18 +2488,24 @@ class ARSENAL_PT_CfgNPCs(_CfgSubPanel, bpy.types.Panel):
 
 CLASSES = (
     ARSENAL_CfgText,
+    ARSENAL_CfgReferenceChoice,
     ARSENAL_CfgMagazine,
     ARSENAL_CfgAttachment,
     ARSENAL_CfgUpgradeEffect,
     ARSENAL_CfgUpgrade,
+    ARSENAL_AttachmentWizard,
     ARSENAL_CfgTrader,
     ARSENAL_CfgDistributionWeight,
     ARSENAL_CfgFaction,
     ARSENAL_WeaponCfg,
+    *upgrade_editor.CLASSES,
     ARSENAL_OT_CfgClearText,
     ARSENAL_OT_CfgCopySID,
     ARSENAL_OT_CfgAttachmentEdit,
     ARSENAL_OT_CfgUpgradeEdit,
+    ARSENAL_OT_CfgReferences,
+    ARSENAL_OT_CfgDonor,
+    ARSENAL_UL_CfgReferenceChoices,
     ARSENAL_UL_CfgUpgradeEffects,
     ARSENAL_PT_CustomWeaponPanel,
     ARSENAL_PT_CfgText,

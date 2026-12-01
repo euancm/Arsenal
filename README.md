@@ -52,6 +52,10 @@ downloaded Arsenal folder.
    from the menu at the top right and select the downloaded zip **without unzipping it**.
 4. Enable **Stalker 2 Arsenal** and **Rigify**.
 
+For this checkout, the same installable build is included as
+[`stalker2_arsenal-1.1.0.zip`](Arsenal/stalker2_arsenal-1.1.0.zip), with a
+[SHA-256 checksum](Arsenal/stalker2_arsenal-1.1.0.zip.sha256).
+
 In the 3D View, press **N** to open the sidebar, then find the **STALKER 2** tab.
 
 If Blender cannot read a bundled resource file, see the
@@ -84,6 +88,12 @@ Edit or replace the weapon model, add your textures and adjust the animations.
 Panel **4. Create Your Custom Weapon** contains the game settings: stats, names,
 magazines, attachments, upgrades, inventory images and trader/NPC availability.
 
+To edit the selected vanilla weapon instead of creating another item, enable
+**Weapon > Replace Base Weapon** before generating scripts. The vanilla SID is
+patched to reference mod-owned assets; the original weapon name and description are
+retained, and shared game assets stay untouched.
+See [replacement setup and limitations](Arsenal/doc/cfg_export.md#replacing-a-vanilla-weapon).
+
 Existing scopes and grenade launchers can be reused with **Reference Existing**;
 there is no need to copy their game assets. Imported attachment previews follow
 their socket markers as you adjust the fit.
@@ -101,6 +111,10 @@ automatically exports your rig's animations using the template's original names
 and folders. Keep the original action names, even when replacing an animation
 entirely. There is no animation-selection list to maintain.
 
+A new action named [`inspect`](Arsenal/doc/exporting_animations.md#pp-weapon-framework-inspect)
+is also supported: the importer creates its player/weapon montages for PP Weapon Framework
+without manual animation wiring.
+
 Arsenal writes the assets and game settings and copies a new ZoneKit import
 script's path to your clipboard. Resolve any errors or warnings before continuing.
 
@@ -109,11 +123,18 @@ script's path to your clipboard. Resolve any errors or warnings before continuin
 In ZoneKit, select your mod and run the new script from the **Python bar**.
 Check the completion message and Output Log for warnings.
 
-Then package the mod, install it and test in game. No manual AnimCollection or
-localisation step is needed.
+Then use **Package Mod** and wait for success. In ZoneKit's Python bar, run
+`py "<full path to your mod's Arsenal/prepare_release.py>"`; the importer creates
+the script and logs the exact command. You can also run the generated script
+from Blender's Text Editor. No `.cmd` launcher is needed. Install
+the verified files from the release folder it opens, replacing the older package,
+and test in game. It keeps editor dependencies enabled while preparing the correct
+release descriptor inside a separate package copy. No manual dependency,
+AnimCollection or localisation editing is needed. See
+[release preparation](Arsenal/doc/cfg_export.md#preparing-a-release-package).
 
 For later changes, repeat **Export All**, run the newly generated import script,
-and package again. Always use the latest script.
+and package/prepare the release again. Always use the latest script.
 
 ## A few important tips
 
@@ -130,18 +151,27 @@ and package again. Always use the latest script.
 
 ## Current limitations
 
-**Only the workflow replacing a pistol has been tested end to end so far.**
-Testing with more weapon types is planned. The template menu includes 38 standard
+**Gameplay coverage is donor- and feature-specific.** Custom pistols have complete
+round-trip coverage; TRS-301 has also reached gameplay, and the prepared Viper
+release starts without crashes and supports technician installation. Viper still
+has missing upgrade choices, replacement-mesh overlap and image-composition
+issues. Inspect asset generation is validated; its gameplay test is pending.
+See the [current status and open work](Arsenal/PLAN.md#active-work-and-acceptance).
+
+The template menu includes 38 standard
 base-game firearms, including SMGs, rifles, shotguns, sniper rifles, the machine
-gun and launcher, but those other workflows are experimental. Named/unique variants
+gun and launcher, but coverage is not equivalent across donors. Named/unique variants
 are not separate templates.
 
-Known shotgun and rifle import problems are tracked in the
+Remaining shotgun and rifle import/acceptance issues are tracked in the
 [development plan](Arsenal/PLAN.md#known-non-pistol-import-issues).
 
-Automatic sight alignment is not included. You can adjust existing
+Iron-sight alignment remains manual. You can adjust existing
 [weapon sockets in Blender](Arsenal/doc/weapon_sockets.md), but a different model
-may still need manual aiming and attachment adjustments. Shared movement animations,
+may still need aiming and attachment adjustments; referenced scope eye points have
+an alignment helper. The proposed
+[Animation Variant System](New%20Animation%20Workflow%20Redesign%20Brief.md) is not
+implemented. Shared movement animations,
 such as walking and sprinting, still come from the game.
 
 ## Help and detailed guides

@@ -75,6 +75,7 @@ class FireModeTests(unittest.TestCase):
         for cls_type in (weapon_cfg.ARSENAL_CfgText, weapon_cfg.ARSENAL_CfgMagazine,
                          weapon_cfg.ARSENAL_CfgAttachment,
                          weapon_cfg.ARSENAL_CfgUpgradeEffect, weapon_cfg.ARSENAL_CfgUpgrade,
+                         weapon_cfg.ARSENAL_CfgReferenceChoice, weapon_cfg.ARSENAL_AttachmentWizard,
                          weapon_cfg.ARSENAL_CfgTrader, weapon_cfg.ARSENAL_CfgDistributionWeight,
                          weapon_cfg.ARSENAL_CfgFaction,
                          weapon_cfg.ARSENAL_WeaponCfg):
@@ -86,6 +87,7 @@ class FireModeTests(unittest.TestCase):
         del bpy.types.Scene.test_arsenal_cfg
         for cls_type in (weapon_cfg.ARSENAL_WeaponCfg, weapon_cfg.ARSENAL_CfgFaction,
                          weapon_cfg.ARSENAL_CfgDistributionWeight, weapon_cfg.ARSENAL_CfgTrader,
+                         weapon_cfg.ARSENAL_AttachmentWizard, weapon_cfg.ARSENAL_CfgReferenceChoice,
                          weapon_cfg.ARSENAL_CfgUpgrade,
                          weapon_cfg.ARSENAL_CfgUpgradeEffect, weapon_cfg.ARSENAL_CfgAttachment,
                          weapon_cfg.ARSENAL_CfgMagazine, weapon_cfg.ARSENAL_CfgText):
@@ -97,6 +99,83 @@ class FireModeTests(unittest.TestCase):
         self.cfg = self.scene.test_arsenal_cfg
         self.info = {'cfg': self.cfg, 'sid': 'GunTest', 'weapon_id': 'Test', 'parts': [],
                      'magazines': [], 'attachments': []}
+
+    def test_replacement_redirects_only_the_selected_item_to_mod_owned_assets(self):
+        self.cfg.text_name = 'Viper 5'
+        with patch('stalker2_arsenal.setup_panel.apply_template_defaults'):
+            self.cfg.setup_template = 'TemplateSMG'
+        item = self.cfg.attachments.add()
+        item.name, item.kind = 'M203', 'grenade_launcher'
+        item.use_existing, item.existing_sid, item.socket = True, 'EN_GLaunch_1', 'SocketOffset'
+        with tempfile.TemporaryDirectory() as folder:
+            export = SimpleNamespace(unreal_mount='Viper5Mod', output_folder=folder)
+            scene = SimpleNamespace(arsenal_cfg=self.cfg, arsenal_export=export,
+                                    arsenal_setup=SimpleNamespace(working_folder=folder, mod_name='Viper5Mod'),
+                                    stalker2_animation_importer=SimpleNamespace(weapon_name='viper', mesh_name='vip'))
+            for replacement in (True, False):
+                with self.subTest(replacement=replacement):
+                    self.cfg.replace_base_weapon = replacement
+                    name = 'arsenal_viper5mod_viper5' if replacement else 'viper5'
+                    sid = 'GunViper_PP' if replacement else 'Gunviper5_PP'
+                    general = f'Gun{name}_Setup' if replacement else sid
+                    animation_dir = f'/Viper5Mod/_STALKER2/Animations/Weapons/smg/{name}'
+                    with patch.object(weapon_cfg.animation_export, '_build_static_plan',
+                                      return_value=(None, None, {}, [])), \
+                            patch.object(weapon_cfg.static_mesh, 'classify_meshes',
+                                         return_value=(Mesh('vip'), set(), [])), \
+                            patch.object(weapon_cfg, 'animation_folder', return_value=animation_dir):
+                        info = weapon_cfg.build_context(SimpleNamespace(scene=scene))
+                    self.assertEqual(info['weapon_id'], name)
+                    self.assertEqual(info['sid'], sid)
+                    self.assertEqual(info['general_sid'], general)
+                    self.assertEqual(info['player_sid'], f'{general}_Player')
+                    self.assertIn(f'/{name}/SK_{name}', info['skeletal_mesh'])
+                    if replacement:
+                        self.assertIn(f'/p_{name}/SM_{name}', info['world_mesh'])
+                    files = weapon_cfg.cfg_files(info)
+                    standard = os.path.join('GameLite', 'ModGameData', 'Viper5Mod', 'ItemPrototypes',
+                                            f'{name}WeaponPrototypes.cfg')
+                    patch_path = os.path.join('GameLite', 'GameData', 'ItemPrototypes',
+                                              'Viper5Mod_viper5WeaponReplacement.cfg')
+                    prototype = files[patch_path] if replacement else files[standard]
+                    self.assertIn(f'GeneralWeaponSetup = {general}', prototype)
+                    self.assertIn(f'PlayerWeaponAttributes = {general}_Player', prototype)
+                    self.assertIn(f'MeshPrototypeSID = Gun{name}_Skeletal', prototype)
+                    if replacement:
+                        self.assertTrue(prototype.startswith('GunViper_PP : struct.begin {bpatch}'))
+                        self.assertNotIn('struct.begin', files[standard])
+                        self.assertNotIn('LocalizationSID', prototype)
+                        self.assertIsNone(weapon_cfg.localization_json(info))
+                        self.cfg.localization_sid = 'SavedCustomText'
+                        self.assertNotIn('LocalizationSID', weapon_cfg.weapon_prototypes(info))
+                        self.assertIsNone(weapon_cfg.localization_json(info))
+                        self.cfg.localization_sid = ''
+                    else:
+                        self.assertNotIn('struct.begin', files[patch_path])
+                        self.assertIn('refkey=GunViper_PP', prototype)
+                    setup = weapon_cfg.general_setup(info)
+                    self.assertTrue(setup.startswith(f'{general} : struct.begin'))
+                    self.assertIn('refkey=GunViper_PP', setup)
+                    attributes = weapon_cfg.player_attributes(info)
+                    self.assertIn(f'{animation_dir}/AnimBP_{name}_fp', attributes)
+                    compatibility = files[os.path.join('GameLite', 'GameData', 'ItemPrototypes',
+                                                        'Viper5Mod_viper5AttachmentCompatibility.cfg')]
+                    self.assertIn(f'[*] = {sid}', compatibility)
+                    with patch.object(weapon_cfg, 'build_context', return_value=info):
+                        weapon_cfg.write_cfg_files(None)
+                    with open(os.path.join(folder, patch_path), encoding='utf-8') as handle:
+                        persisted = handle.read()
+                    self.assertEqual(persisted, files[patch_path])
+            self.cfg.text_name = 'Viper'
+            with self.assertRaisesRegex(RuntimeError, 'Enable Replace Base Weapon'):
+                weapon_cfg.weapon_names(scene, export, self.cfg)
+            from stalker2_arsenal import setup_panel
+            self.assertIn('Enable Replace Base Weapon',
+                          setup_panel.setup_problems(SimpleNamespace(scene=scene))[0])
+            self.cfg.replace_base_weapon = True
+            self.assertEqual(weapon_cfg.weapon_names(scene, export, self.cfg),
+                             ('arsenal_viper5mod_viper', 'GunViper_PP'))
+            self.assertEqual(setup_panel.setup_problems(SimpleNamespace(scene=scene)), [])
 
     def test_attachment_localization_uses_own_sids_and_language_settings(self):
         magazine = self.cfg.magazines.add()
@@ -235,7 +314,7 @@ class FireModeTests(unittest.TestCase):
         images.assert_not_called()
         shown = {call.args[1] for call in panel.layout.column.return_value.prop.call_args_list}
         self.assertEqual(shown, {'name', 'use_existing', 'existing_sid', 'socket', 'preinstalled',
-                                 'tactical_reload', 'full_reload'})
+                                 'tactical_reload', 'full_reload', 'weapon_image_layers'})
         item.use_existing = False
         self.assertEqual(item.text_name, 'Saved text')
         self.assertEqual(item.capacity, 15)
@@ -393,6 +472,25 @@ class FireModeTests(unittest.TestCase):
             warnings = export_check.path_warnings(info, [path])
             self.assertEqual(len(warnings), 1)
             self.assertIn('UndefinedItem', warnings[0])
+
+    def test_namespace_containing_donor_name_does_not_hide_actual_leftover_paths(self):
+        from stalker2_arsenal import export_check
+        name = 'arsenal_testmod_udp'
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'Test.cfg')
+            with open(path, 'w') as handle:
+                handle.write(f"Material = MaterialInstanceConstant'/TestMod/MI_{name}.MI_{name}'\n")
+            with open(os.path.join(folder, f'AS_fp_{name}_idle.FBX'), 'w'):
+                pass
+            info = dict(self.info, output_root=folder, mount='/TestMod', mod='TestMod',
+                        template='udp', anim_name=name, mesh_name=name)
+            self.assertEqual(export_check.path_warnings(info, [path]), [])
+            leftover = 'AS_fp_udp_idle.FBX'
+            with open(os.path.join(folder, leftover), 'w'):
+                pass
+            warnings = export_check.path_warnings(info, [path])
+            self.assertEqual(len(warnings), 1)
+            self.assertIn(leftover, warnings[0])
 
     def test_custom_attachments_preserve_base_behaviour_and_use_mod_meshes(self):
         mesh = bpy.data.objects.new('Custom silencer', bpy.data.meshes.new('Custom silencer'))

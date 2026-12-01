@@ -16,6 +16,7 @@ import bpy
 from .retarget_animation import action_slot_curves
 
 CACHE_FILE = 'arsenal_animation_cache.json'
+CACHE_FILE_UNIFIED = 'arsenal_export_cache.json'
 CACHE_VERSION = 1
 SOURCE_MODULES = ('export_animation', 'bone_functions', 'stalker2_animation_importer', 'animation_cache')
 
@@ -145,6 +146,68 @@ def code_data():
 
 def _digest(*parts):
     return hashlib.sha256(json.dumps(parts, separators=(',', ':')).encode()).hexdigest()
+
+
+class AssetCache:
+    """Content cache for textures, CFG text and localisation JSON."""
+
+    def __init__(self, output_root):
+        self.path = os.path.join(output_root, CACHE_FILE_UNIFIED)
+        self.entries = {}
+        try:
+            with open(self.path, encoding='utf-8') as handle:
+                stored = json.load(handle)
+            if stored.get('version') == CACHE_VERSION:
+                self.entries = stored.get('assets', {})
+        except (OSError, ValueError, AttributeError):
+            self.entries = {}
+
+    @staticmethod
+    def _bytes_digest(path):
+        try:
+            with open(path, 'rb') as handle:
+                return hashlib.sha256(handle.read()).hexdigest()
+        except OSError:
+            return None
+
+    def is_current(self, key, source_paths=(), payload=None):
+        entry = self.entries.get(key)
+        if not entry:
+            return False
+        target = key if os.path.isabs(key) else os.path.abspath(key)
+        if not os.path.isfile(target):
+            return False
+        try:
+            with open(target, 'rb') as handle:
+                if hashlib.sha256(handle.read()).hexdigest() != entry.get('output_digest'):
+                    return False
+        except OSError:
+            return False
+        sources = tuple((os.path.normcase(os.path.abspath(path)), self._bytes_digest(path))
+                        for path in source_paths)
+        expected = _digest(sources, payload)
+        return entry.get('digest') == expected
+
+    def record(self, key, source_paths=(), payload=None):
+        sources = tuple((os.path.normcase(os.path.abspath(path)), self._bytes_digest(path))
+                        for path in source_paths)
+        target = key if os.path.isabs(key) else os.path.abspath(key)
+        try:
+            with open(target, 'rb') as handle:
+                output_digest = hashlib.sha256(handle.read()).hexdigest()
+        except OSError:
+            output_digest = None
+        self.entries[key] = {
+            'digest': _digest(sources, payload),
+            'output_digest': output_digest,
+        }
+
+    def save(self):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        partial = self.path + '.partial'
+        with open(partial, 'w', encoding='utf-8') as handle:
+            json.dump({'version': CACHE_VERSION, 'assets': self.entries}, handle, indent=1)
+        os.replace(partial, self.path)
 
 
 class AnimationCache:

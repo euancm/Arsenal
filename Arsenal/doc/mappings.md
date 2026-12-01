@@ -31,7 +31,6 @@ you want to retain into the new version's equivalent folder.
 
 Scene mapping entries are used during conversion. The generated rig stores its character and
 weapon mappings so retargeting and export do not depend on reopening a generated JSON preset.
-The generated STALKER files formerly stored in this checkout have been moved to user data.
 For older addon installations, move custom JSON files from the addon's `mappings/` folder to
 the user directory before reinstalling. Leave `uemannequin_rigify.json` bundled with the addon.
 

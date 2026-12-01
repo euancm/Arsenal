@@ -203,6 +203,8 @@ class ExportIKControlsTests(unittest.TestCase):
                 with patch.object(ex, '_build_static_plan', return_value=(self.rig, self.rig, {}, [])), \
                         patch.object(ex.static_mesh, 'world_mesh_sockets'), \
                         patch.object(weapon_cfg, 'build_context'), \
+                        patch('stalker2_arsenal.inventory_images.check_export_images', return_value=[]), \
+                        patch('stalker2_arsenal.weapon_upgrades.check_export_images', return_value=[]), \
                         patch('stalker2_arsenal.export_check.name_warnings', return_value=[]), patch.object(
                         ex, '_run_animation_export', return_value=(
                             written, [('shoot_aim_end', 'upper_arm_ik.R is not keyed')], 2, 0)), \
@@ -251,6 +253,17 @@ class ExportIKControlsTests(unittest.TestCase):
                     self.assertIn('does not match an original animation', export.actions[0].status)
                     with self.assertRaisesRegex(RuntimeError, 'skipped: new_feature'):
                         ex._run_animation_export(bpy.context)
+                    self.action.name = 'inspect'
+                    _rig, _backup, plans, problems = ex._build_plans(bpy.context)
+                    self.assertEqual(problems, 0)
+                    self.assertEqual(len(plans), 1)
+                    self.assertEqual([os.path.basename(path) for _kind, _donor, path in plans[0][2]],
+                                     ['AS_fp_custom_inspect.fbx', 'AS_custom_fp_inspect.fbx'])
+                    with patch.object(ex.importer, 'stand_in_half', return_value='weapon'):
+                        _rig, _backup, plans, problems = ex._build_plans(bpy.context)
+                    self.assertFalse(plans)
+                    self.assertEqual(problems, 1)
+                    self.assertIn('complete player and weapon donor pair', export.actions[0].status)
                     self.action.name = 'idle'
                     with patch.object(ex.importer, '_scan_library', return_value=([], [], [], ['idle'])):
                         _rig, _backup, plans, problems = ex._build_plans(bpy.context)
@@ -356,6 +369,8 @@ class ExportIKControlsTests(unittest.TestCase):
         with patch.object(ex, '_build_static_plan', return_value=(self.rig, self.rig, {}, [])), \
                 patch.object(ex.static_mesh, 'world_mesh_sockets'), \
                 patch.object(weapon_cfg, 'build_context'), \
+                patch('stalker2_arsenal.inventory_images.check_export_images', return_value=[]), \
+                patch('stalker2_arsenal.weapon_upgrades.check_export_images', return_value=[]), \
                 patch('stalker2_arsenal.export_check.name_warnings', return_value=[]), \
                 patch.object(ex, '_run_animation_export', return_value=(['fresh_idle.fbx'], [], 1, 0)), \
                 patch.object(ex, '_run_static_export', return_value=(['mesh.fbx'], [])), \

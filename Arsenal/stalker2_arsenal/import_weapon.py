@@ -118,22 +118,50 @@ def _walk_find(root, matcher):
                 yield os.path.join(directory, filename)
 
 
+def preset_matches_name(preset, name):
+    lowered = name.casefold()
+    return lowered in {
+        preset['mesh'].casefold(),
+        preset['animation'].casefold(),
+        preset['label'].casefold(),
+        preset['base_weapon'].rsplit('_', 1)[0].casefold(),
+        preset['base_weapon'].casefold(),
+    }
+
+
+def donor_name_aliases(name, preset):
+    aliases = {name.casefold(), name.replace('0', '').casefold()}
+    if preset:
+        aliases.update({
+            preset['mesh'].casefold(),
+            preset['animation'].casefold(),
+            preset['label'].casefold(),
+            preset['base_weapon'].rsplit('_', 1)[0].casefold(),
+        })
+    aliases.discard('')
+    return sorted(aliases)
+
+
 def find_donor_files(root, weapon_name):
-    """Locate the donor skeletal mesh and AnimMesh parts below the exported-files folder."""
+    """Locate the donor skeleton, AnimMesh parts and configured separate default parts."""
     name = (weapon_name or '').strip()
     if not name:
         raise ValueError('Enter the weapon name (for example UDP) first')
     if not root or not os.path.isdir(root):
         raise FileNotFoundError('Choose the Exported Files folder (containing _STALKER2 and _Stalker_2) first')
-    skeleton_name = f'sk_{name}.fbx'.casefold()
     from .weapon_presets import PRESETS
-    tokens = next((preset['part_tokens'] for preset in PRESETS.values()
-                   if preset['mesh'].casefold() == name.casefold()), [name])
-    part_names = '|'.join(re.escape(token) for token in {name, *tokens})
+    preset = next((preset for preset in PRESETS.values()
+                   if preset_matches_name(preset, name)), None)
+    tokens = preset['part_tokens'] if preset else [name]
+    aliases = donor_name_aliases(name, preset)
+    skeleton_candidates = {f'sk_{alias}.fbx'.casefold()
+                           for alias in aliases}
+    part_names = '|'.join(re.escape(token) for token in
+                          {alias for alias in aliases} | set(tokens))
     part_pattern = re.compile(
         rf'sm_(?!amm_)(?:wpn_)?(?:[a-z0-9]+_)*?(?:{part_names})_sm_(.+)\.fbx', re.IGNORECASE)
 
-    skeletons = list(_walk_find(root, lambda _d, f: f.casefold() == skeleton_name))
+    skeletons = list(_walk_find(root, lambda _d, f: f.casefold() in skeleton_candidates))
     if not skeletons:
         raise FileNotFoundError(f'Could not find SK_{name}.FBX below {root}')
     parts = list(_walk_find(
@@ -141,7 +169,15 @@ def find_donor_files(root, weapon_name):
         lambda d, f: os.path.basename(d).casefold() == 'animmesh' and part_pattern.fullmatch(f)))
     if not parts:
         raise FileNotFoundError(f'Could not find any AnimMesh/SM_*_{name}_SM_*.FBX files below {root}')
-    return skeletons[0], [(path, part_pattern.fullmatch(os.path.basename(path)).group(1)) for path in parts]
+    found = [(path, part_pattern.fullmatch(os.path.basename(path)).group(1)) for path in parts]
+    for entry in (preset.get('extra_parts', []) if preset else []):
+        path = os.path.join(root, *entry['mesh'].split('/')[2:]) + '.fbx'
+        if not os.path.isfile(path):
+            raise FileNotFoundError(
+                f'Missing configured default part {os.path.basename(path)} for {name}. '
+                'Regenerate and run the ZoneKit setup script for this template.')
+        found.append((path, entry['part']))
+    return skeletons[0], found
 
 
 def _uv_island_edges(mesh):
@@ -247,7 +283,7 @@ def _import_skeleton(context, path, display_name):
 
 
 def _import_parts(context, rig, parts, weapon_name):
-    """Import every AnimMesh part, move it from bone space to rig space and weight it to its bone."""
+    """Import weapon parts, move them from bone space to rig space and weight them to their bones."""
     imported = []
     skipped = []
     for path, part in parts:
@@ -281,6 +317,7 @@ def _import_parts(context, rig, parts, weapon_name):
     for obj in imported:
         coords = [vertex.co for vertex in obj.data.vertices]
         if coords:
+            coords.extend(bounds.get(obj[RIG_MARKER], ()))
             bounds[obj[RIG_MARKER]] = (
                 Vector([min(c[i] for c in coords) for i in range(3)]),
                 Vector([max(c[i] for c in coords) for i in range(3)]))
@@ -414,7 +451,7 @@ def find_attachment_files(root, weapon_name):
     """Only the current donor's configured magazines and compatible attachments."""
     from .weapon_presets import PRESETS
     preset = next((preset for preset in PRESETS.values()
-                   if preset['mesh'].casefold() == weapon_name.casefold()), None)
+                   if preset_matches_name(preset, weapon_name)), None)
     if preset is None:
         raise ValueError(f'No attachment catalogue for donor {weapon_name}; choose a supported weapon template.')
     paths = [os.path.join(root, *entry['mesh'].split('/')[2:]) + '.fbx'
@@ -450,6 +487,18 @@ def _attachment_placement(rig, root, filename):
         if mount is None:
             raise RuntimeError(f'{filename} is not an attachment of the imported donor.')
         socket_name = mount['socket']
+        if 'sk_gl02_bucklaunch' in lowered:
+            socket_name = next((name for name in ('BLSocketOffset', 'SocketOffset')
+                                if weapon_sockets.catalogue_has_socket(root, rig, name)),
+                               socket_name)
+        elif 'sk_gla' in lowered:
+            socket_name = next((name for name in ('GLSocketOffset', 'SocketOffset')
+                                if weapon_sockets.catalogue_has_socket(root, rig, name)),
+                               socket_name)
+        if ('mag' in lowered or socket_name.casefold().startswith('jnt_magazine')):
+            preferred = rig.data.bones.get('jnt_clip_base') or rig.data.bones.get('jnt_magazine')
+            if preferred is not None:
+                socket_name = preferred.name
         bone = rig.data.bones.get(rig_bone_name(socket_name))
         if bone is not None:
             return bone, Matrix.Translation(rig.matrix_world @ bone.head_local)
@@ -677,6 +726,11 @@ def import_rigged_weapon(context, root, weapon_name):
     apply_materials(root, ([main] if main else []) + attachments)
     from . import weapon_cfg
     weapon_cfg.fill_magazine_list(context.scene.arsenal_cfg, [(obj, None) for obj in attachments])
+    for index, magazine in enumerate(context.scene.arsenal_cfg.magazines):
+        if index == 0:
+            magazine.use_existing = True
+            magazine.existing_sid = f'Gun{name}_Mag{magazine.name}'
+            magazine.socket = 'jnt_clip_base' if context.scene.arsenal_cfg.setup_template == 'TemplateSMG' else 'jnt_magazine'
     weapon_cfg.fill_attachment_list(context.scene.arsenal_cfg, rig, attachments)
 
     _select_only(context, [rig], rig)

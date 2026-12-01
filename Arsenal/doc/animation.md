@@ -10,7 +10,8 @@ Each source action is baked onto the Rigify controls as a separate action with t
 
 Only bones animated by the source action produce motion on their mapped controls. For example, a reload clip that animates only the upper body will leave the spine and leg controls static.
 
-After retargeting, select the Rigify rig and choose the desired action in the Action Editor. **Set animation length** updates the scene range to cover the retargeted actions.
+After retargeting, select the Rigify rig and choose the desired action in the Action Editor.
+Use Blender's timeline tools to adjust the preview range.
 
 ### Blends retargeted before the leftover-take fix
 
@@ -18,12 +19,15 @@ Older versions could leave raw FBX takes behind on some Blender setups and retar
 
 The built-in animation mapping targets UE mannequin bones and Rigify FK controls, plus `jnt_offset` to `Weapon` and `jnt_camera` to `Camera`. Custom weapon sub-control mappings are not currently available.
 
-## Add keyframe
+## Editing helpers
 
-Or `Add keyframe button`.
+The old **Animation Tools** sidebar panel is removed; use Blender's normal animation
+tools. **F3 > Copy Hand Grip** remains available on an active rig action to copy arm IK,
+fingers, or both from a source action. It creates keyed snapshots, not live links;
+see [grip editing](exporting_animations.md#overlays-edited-in-blender).
 
-Bakes a constrained pose into keyframes for manual retargeting workflows. The Retarget animation operator already creates baked actions automatically.
-
-A combination of two operators:
-1. Ctrl + A -> Apply Visual Transform to pose
-2. I(Insert keyframe menu) -> LocRotScale
+The internal Add Keyframe/Bake operators remain registered for existing scripts.
+Normal retargeting already creates baked actions; they are not extra workflow steps.
+The proposed [Animation Variant System](../../New%20Animation%20Workflow%20Redesign%20Brief.md)
+is not implemented: actions currently export individually under donor names, with
+the explicit PP inspect exception.

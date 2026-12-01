@@ -395,6 +395,34 @@ def generated_file(path):
     return text
 
 
+def compose_technicians(records):
+    patches = {}
+    for record in sorted(records, key=lambda row: row['weapon']):
+        bindings = record.get('technician_upgrades', [])
+        if not isinstance(bindings, list):
+            raise RuntimeError('Invalid technician upgrade registrations; regenerate the export.')
+        for binding in bindings:
+            root = identifier(binding['root'])
+            upgrades = binding['upgrades']
+            if not isinstance(upgrades, list):
+                raise RuntimeError(f'Invalid technician upgrades for {root}.')
+            entries = patches.setdefault(root, {})
+            for upgrade in upgrades:
+                sid = identifier(upgrade['sid'])
+                if type(upgrade['enabled']) is not bool:
+                    raise RuntimeError(f'Technician upgrade {root}/{sid} needs an explicit enabled state.')
+                if sid in entries:
+                    raise RuntimeError(f'Duplicate technician upgrade registration: {root}/{sid}')
+                entries[sid] = upgrade['enabled']
+    lines = [HEADER + ' Combined technician upgrades; do not edit.', '']
+    for root, entries in sorted(patches.items()):
+        lines += [f'{root} : struct.begin {{bpatch}}', '   Upgrades : struct.begin {bpatch}']
+        for sid, enabled in sorted(entries.items()):
+            lines.extend(emit('[*]', {'UpgradePrototypeSID': sid, 'Enabled': str(enabled).lower()}, depth=2))
+        lines += ['   struct.end', 'struct.end', '']
+    return '\n'.join(lines)
+
+
 def atomic_write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix='.arsenal-', dir=os.path.dirname(path))
@@ -414,8 +442,10 @@ def update_mod(content, incoming, defaults, warn=print):
     state_path = os.path.join(os.path.dirname(content), 'Arsenal', 'distribution.json')
     folder = os.path.join(content, 'GameLite', 'GameData', 'ItemGeneratorPrototypes')
     combined_path = os.path.join(folder, f'{mod}_ArsenalDistribution.cfg')
+    technician_path = os.path.join(content, 'GameLite', 'GameData', 'NPCPrototypes',
+                                   f'{mod}_ArsenalTechnicianUpgrades.cfg')
     records = {}
-    if os.path.isfile(combined_path) and not os.path.isfile(state_path):
+    if (os.path.isfile(combined_path) or os.path.isfile(technician_path)) and not os.path.isfile(state_path):
         raise RuntimeError(f'Combined distribution exists but its weapon settings are missing. '
                            f'Restore {state_path} from the mod project backup before importing.')
     if os.path.isfile(state_path):
@@ -459,8 +489,13 @@ def update_mod(content, incoming, defaults, warn=print):
                                    'Regenerate that weapon before importing.')
             stale.append(path)
     state = dict(version=1, mod=mod, weapons=dict(sorted(records.items())))
-    writes = {combined_path: text.encode('utf-8'),
-              state_path: (json.dumps(state, indent=2, sort_keys=True) + '\n').encode('utf-8')}
+    writes = {combined_path: text.encode('utf-8')}
+    technician_text = compose_technicians(list(records.values()))
+    if any('technician_upgrades' in record for record in records.values()) or os.path.isfile(technician_path):
+        if os.path.isfile(technician_path):
+            generated_file(technician_path)
+        writes[technician_path] = technician_text.encode('utf-8')
+    writes[state_path] = (json.dumps(state, indent=2, sort_keys=True) + '\n').encode('utf-8')
     originals = {}
     for path in list(writes) + stale:
         if os.path.isfile(path):

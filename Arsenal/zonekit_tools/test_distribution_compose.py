@@ -21,6 +21,50 @@ composer = distribution.distribution_compose
 
 
 class CompositionTests(unittest.TestCase):
+    def test_technician_patches_append_once_per_profile_and_preserve_native_entries(self):
+        records = self.records()
+        for index, record in enumerate(records):
+            record['technician_upgrades'] = [
+                {'root': 'Linza', 'upgrades': [
+                    {'sid': f'Gun{record["weapon"]}_Upgrade_Custom', 'enabled': index != 1}]},
+                {'root': 'InheritedTechnician', 'upgrades': [
+                    {'sid': f'Gun{record["weapon"]}_Upgrade_Custom', 'enabled': True}]},
+            ]
+        text = composer.compose_technicians(records)
+        source = {name: {'SID': name, 'Skills': {'[0]': 'OriginalSkill'},
+                         'Upgrades': {'[0]': {'UpgradePrototypeSID': 'OriginalUpgrade',
+                                              'Enabled': 'true'}}}
+                  for name in ('Linza', 'InheritedTechnician')}
+        result = apply(text, source)
+        for name in source:
+            self.assertEqual(text.count(f'{name} : struct.begin'), 1)
+            self.assertEqual(result[name]['Upgrades']['[0]'], source[name]['Upgrades']['[0]'])
+            self.assertEqual(result[name]['Skills'], source[name]['Skills'])
+            self.assertEqual(len(result[name]['Upgrades']), 4)
+        self.assertEqual(result['Linza']['Upgrades']['[2]']['Enabled'], 'false')
+        self.assertEqual(text, composer.compose_technicians(list(reversed(records))))
+
+    def test_technician_state_survives_reimport_and_removes_only_disabled_weapon_tree(self):
+        first, second = self.records()[:2]
+        for record in (first, second):
+            record['technician_upgrades'] = [{'root': 'Linza', 'upgrades': [
+                {'sid': f'Gun{record["weapon"]}_Upgrade_Custom', 'enabled': True}]}]
+        with tempfile.TemporaryDirectory() as directory:
+            content = Path(directory) / 'Content'
+            path = content / 'GameLite' / 'GameData' / 'NPCPrototypes' / 'TestMod_ArsenalTechnicianUpgrades.cfg'
+            composer.update_mod(str(content), first, distribution.DEFAULTS)
+            composer.update_mod(str(content), second, distribution.DEFAULTS)
+            before = path.read_bytes()
+            composer.update_mod(str(content), second, distribution.DEFAULTS)
+            self.assertEqual(path.read_bytes(), before)
+            composer.update_mod(str(content), dict(first, technician_upgrades=[]), distribution.DEFAULTS)
+            self.assertNotIn('GunAlpha_Upgrade_Custom', path.read_text())
+            self.assertIn('GunBravo_Upgrade_Custom', path.read_text())
+            path.write_text('// User-owned file\n')
+            with self.assertRaisesRegex(RuntimeError, 'non-Arsenal'):
+                composer.update_mod(str(content), second, distribution.DEFAULTS)
+            self.assertEqual(path.read_text(), '// User-owned file\n')
+
     def info(self, weapon, template='TemplatePistol', factions=(), traders=()):
         info = fixtures.DistributionTests().info(template, factions, traders)
         info.update(weapon_id=weapon, sid=f'Gun{weapon}_HG')
@@ -315,9 +359,14 @@ class CompositionTests(unittest.TestCase):
     def test_state_write_failure_restores_existing_combined_cfg(self):
         with tempfile.TemporaryDirectory() as temporary:
             content = Path(temporary) / 'Content'
-            composer.update_mod(str(content), distribution.payload(
-                self.info('Alpha', traders=[trader()])), distribution.DEFAULTS)
+            first = distribution.payload(self.info('Alpha', traders=[trader()]))
+            first['technician_upgrades'] = [{'root': 'Linza', 'upgrades': [
+                {'sid': 'GunAlpha_Upgrade_Custom', 'enabled': True}]}]
+            composer.update_mod(str(content), first, distribution.DEFAULTS)
             before = {path: path.read_bytes() for path in Path(temporary).rglob('*') if path.is_file()}
+            second = distribution.payload(self.info('Bravo', traders=[trader()]))
+            second['technician_upgrades'] = [{'root': 'Konder', 'upgrades': [
+                {'sid': 'GunBravo_Upgrade_Custom', 'enabled': True}]}]
             real_write = composer.atomic_write
             def fail_state(path, data):
                 if Path(path).name == 'distribution.json':
@@ -325,9 +374,24 @@ class CompositionTests(unittest.TestCase):
                 return real_write(path, data)
             with patch.object(composer, 'atomic_write', side_effect=fail_state):
                 with self.assertRaisesRegex(PermissionError, 'State is locked'):
-                    composer.update_mod(str(content), distribution.payload(
-                        self.info('Bravo', traders=[trader()])), distribution.DEFAULTS)
+                    composer.update_mod(str(content), second, distribution.DEFAULTS)
             self.assertEqual({path: path.read_bytes() for path in Path(temporary).rglob('*') if path.is_file()}, before)
+
+    def test_invalid_technician_bindings_fail_before_writing_files(self):
+        record = self.records()[0]
+        binding = {'root': 'Linza', 'upgrades': [
+            {'sid': 'GunAlpha_Upgrade_Custom', 'enabled': 'true'}]}
+        record['technician_upgrades'] = [binding]
+        with tempfile.TemporaryDirectory() as temporary:
+            content = Path(temporary) / 'Content'
+            with self.assertRaisesRegex(RuntimeError, 'explicit enabled state'):
+                composer.update_mod(str(content), record, distribution.DEFAULTS)
+            self.assertFalse(content.exists())
+            binding['upgrades'][0]['enabled'] = True
+            binding['upgrades'].append(dict(binding['upgrades'][0]))
+            with self.assertRaisesRegex(RuntimeError, 'Duplicate technician'):
+                composer.update_mod(str(content), record, distribution.DEFAULTS)
+            self.assertFalse(content.exists())
 
     def test_non_owned_distribution_file_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as temporary:

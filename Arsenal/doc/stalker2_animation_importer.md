@@ -49,6 +49,8 @@ It identifies files by filename stem, not by directory name:
 | Character (offset aim) | `AS_FP_Player_<name>_` | `AS_FP_Player_Udp_IdleToOffsetAim_01.FBX` | `IdleToOffsetAim_01` |
 | Weapon | `AS_<name>_fp_` | `AS_udp_fp_reload.FBX` | `reload` |
 
+AREV uses `AS_FP_Player_Arev_` for the character and `AS_FP_Arev_` for the weapon.
+
 Matching is case-insensitive. Suffixes are compared after `casefold()`, and the character-side spelling is used for the generated action name. Matching suffixes present on both sides form pairs. A suffix with more than one file on either side is ambiguous and skipped.
 
 The known `idle_aim_to_idle` / `aim_to_idle` naming variation is paired as one transition,
@@ -60,7 +62,20 @@ Leftover halves that differ only by a trailing number, one character and one wea
 
 A suffix found on only one side (`idle_boltlock` and `break_bullet_idle` are weapon-only, the offset aim clips character-only) is paired with the other side's `idle` as a **stand-in** (`stand_in_half`). The bake runs for the real half's length, and export writes only the real half. `*_add` keys have no stand-in: those additive idles are rebuilt by the ZoneKit import script and stay unpaired.
 
-The idle pair used to create the base skeleton is found through the same scan and must have the suffix `idle`. The exact expected files are `AS_fp_udp_idle.FBX` and `AS_udp_fp_idle.FBX`.
+For character-only clips, the idle weapon armature follows the character's animated
+`jnt_weapon` carrier in world space, with the idle weapon's local bone pose composed
+underneath it. This keeps the weapon moving with the hands in canted/offset aim.
+Real paired weapon FBXs already carry their own object motion and are not composed again;
+weapon-only clips also keep their original motion. Numbered idle files such as AREV's
+`Idle_01` are recognized as stand-ins, without mistaking numbered real partners for stand-ins.
+An absent character `jnt_weapon` is an explicit import error, not a static-weapon fallback.
+
+The idle pair used to create the base skeleton is found through the same scan and uses
+the scanner's normalized idle key. Both `idle` and numbered suffixes such as `Idle_01`
+are accepted: for example `AS_fp_udp_idle.FBX` / `AS_udp_fp_idle.FBX`, or AREV's
+`AS_FP_Player_Arev_Idle_01.fbx` / `AS_FP_Arev_Idle_01.fbx`. Duplicate idle candidates
+are rejected rather than selected arbitrarily. If idle lookup fails, the error names
+the donor and export folder instead of assuming UDP-style filenames.
 
 ## Base Skeleton Creation
 
@@ -120,7 +135,7 @@ Each pair is processed independently:
 1. Import the character FBX and weapon FBX with `global_scale=100` and `use_custom_normals=False`.
 2. Get each source armature's active action and place that action on a new NLA track. Each strip begins at frame 1 and uses `REPLACE` blending, so both source rigs evaluate simultaneously.
 3. Determine animated bone names from action F-curves. If curves are not exposed through the legacy API, the code attempts Blender's layered-action channel bags; if no curve names can be read, it falls back to all bone names shared by source and destination.
-4. Add a local-space **Copy Transforms** constraint on each matching master pose bone, targeting the same-named bone on the corresponding imported source armature.
+4. Add a **Copy Transforms** constraint on each matching master pose bone, targeting the same-named bone on the corresponding imported source armature. Weapon roots use world space to retain armature-object motion; other bones use local space. Only for a weapon idle stand-in, first constrain its armature object to the character's `jnt_weapon` in world space.
 5. When both files animate the same bone, the first source wins. The character source is supplied first, so character transforms take priority for shared hands; weapon transforms are used for weapon-specific bones.
 6. Temporarily reveal the master armature if it is hidden (after conversion it sits in the hidden **Arsenal Retarget Backups** collection, and a hidden object is not evaluated), select it and run `bpy.ops.nla.bake` with visual keying, all pose bones, constraint clearing disabled, and curve cleaning enabled. The bake starts at frame 1 and ends at the longest imported action duration (for a stand-in pair, the real half's duration).
 7. Name the baked action with the shared suffix and set `use_fake_user=True`, so it remains in the file when not assigned.
@@ -169,7 +184,9 @@ Custom-property markers:
 
 ## Developer Verification
 
-The complete workflow was tested headlessly with Blender 5.2.2 using the provided idle FBXs and `jnt_root` structure. The integration test started from factory startup, ran the three operators, and verified:
+A reference UDP run used external idle FBXs and the `jnt_root` structure in Blender
+5.2.2. With the older preview-body export, it verified the following; these counts
+are donor-specific, not requirements for every firearm:
 
 - The base armature has 120 bones and object scale `(1, 1, 1)`.
 - `SK_stalker` remains in the scene, parented to the master armature with an Armature modifier targeting it.
@@ -227,6 +244,16 @@ exports the weapon's sockets (`weapon_sockets.json`) and every exported mesh's m
 textures (`Textures/` and `materials.json`). The attachment catalogue comes from the
 game's weapon and attachment definitions, including each mesh's exact mounting socket.
 
+Default weapon geometry outside the AnimMesh files is exported and imported too. For
+standard AREV this includes `SM_Wpn_Arev_Handguard_01` and `SM_Wpn_Arev_Stock_01`,
+both mounted to the configured `jnt_offset` bone and joined into the editable weapon
+mesh, not added as optional attachments. The `_02` stock and handguard belong to the
+Arev Precise skin and are not loaded over the standard donor's `_01` parts.
+If an older AREV export lacks these files, reload the updated add-on, regenerate and
+run the ZoneKit setup script, then import into a fresh scene. Missing configured
+default parts now report their filenames and require a refreshed setup export instead
+of silently importing an incomplete weapon.
+
 Import Weapon only reads attachments belonging to the current donor, even if an export
 folder contains files left by another template. A mesh named after another weapon may
 still be valid when the game explicitly shares it: for example, Dnipro's increased
@@ -238,8 +265,9 @@ transforms, including rotation and scale. Different laser models can use `LaserS
 and `LaserSocket2`; they are not all placed at the first laser socket. Missing named
 sockets or a catalogue from another donor stop import with an error.
 Named-socket previews follow their marker live, with the armature deformation disabled
-to avoid applying bone animation twice. Inventory and world-mesh snapshots exclude the
-current animation pose but retain authored socket edits.
+to avoid applying bone animation twice. World snapshots use the first retargeted idle
+frame in weapon-root space, not the current viewport frame. Inventory snapshots use
+rest by default or idle when explicitly enabled. Both retain authored socket edits.
 
 The attachment list is populated on a fresh import: default iron sights use editable custom
 meshes, and other items default to **Reference Existing**. Optional meshes start hidden.
@@ -265,9 +293,8 @@ Configured magazine meshes (default, increased/big/twin; full and empty, excludi
 variants) are exported from ZoneKit and imported; Detect Magazines names the standard
 one Default and the others Increased/Twin/Drum. Normal Map nodes are set to the DirectX convention.
 
-Montages: Python cannot edit montage slot tracks; rebuilding a montage with AnimMontageFactory
-loses its slot name, notifies and length, and consolidate_assets on /Game assets crashes ZoneKit
-(do not use it). Instead the setup script patches the name tables of the mod's own copies
+Montages: protected slot tracks prevent a safe generic reconstruction of existing donor
+montages in Python. Never consolidate `/Game` assets. The setup script patches the name tables of the mod's own copies
 (montages, sequences, the AnimCollection, the AnimBP and the skeletal mesh) so they reference
 each other rather than the /Game originals (slots, sections, notifies and graphs are preserved),
 then reloads them. Backups go to `<export folder>\reference_backups`. The weapon prototype also
@@ -275,3 +302,5 @@ points at the mod's own skeletal mesh. Fresh import scripts recover missing copi
 references before importing Blender assets; see [setup recovery](cfg_export.md#recovering-missing-zonekit-setup).
 The importer can separately update attachment-notify SIDs without rebuilding montage tracks;
 see [animation montages](exporting_animations.md#animation-montages).
+New PP [inspect montages](exporting_animations.md#pp-weapon-framework-inspect) are deliberately
+clean factory assets with their source, duration and playback slots validated separately.

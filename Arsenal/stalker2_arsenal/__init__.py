@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stalker 2 Arsenal",
     "author": "euanm.com, based on OneClickRig by Artem Poletsky",
-    "version": (1, 0, 0),
+    "version": (1, 1, 0),
     "blender": (5, 2, 2),
     "location": "View3D > Sidebar > STALKER 2",
     "description": "Import STALKER 2 animations, generate a Rigify rig, and retarget actions",
@@ -38,6 +38,14 @@ if "bpy" in locals():
         importlib.reload(weapon_distribution)
     else:
         from . import weapon_distribution
+    if "weapon_references" in locals():
+        importlib.reload(weapon_references)
+    else:
+        from . import weapon_references
+    if "upgrade_editor" in locals():
+        importlib.reload(upgrade_editor)
+    else:
+        from . import upgrade_editor
     importlib.reload(weapon_cfg)
     if "unreal_import" in locals():
         importlib.reload(unreal_import)
@@ -71,6 +79,8 @@ else:
     from . import weapon_upgrades
     from . import distribution_compose
     from . import weapon_distribution
+    from . import weapon_references
+    from . import upgrade_editor
     from . import weapon_cfg
     from . import unreal_import
     from . import weapon_sockets
@@ -95,7 +105,6 @@ classes = (
     animation.AddKeyFrameOperator,
     animation.CopyGripOperator,
     animation.BakeAnimationOperator,
-    panel.ARSENAL_PT_AnimationPanel,
     panel.ARSENAL_PT_MainPanel,
     mapping_editor.MappingEntry,
     mapping_editor.GenerateMappingGuessOperator,

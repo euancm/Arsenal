@@ -31,6 +31,8 @@ def _prefixes(weapon_name):
 def _player_prefixes(weapon_name):
     """Offset aim clips use a second player prefix: AS_FP_Player_Udp_IdleToOffsetAim_01."""
     player_prefix, _ = _prefixes(weapon_name)
+    if weapon_name.strip().casefold() == "arev":
+        return ("AS_FP_Player_Arev_",)
     return player_prefix, f"AS_FP_Player_{weapon_name.strip()}_"
 
 
@@ -40,18 +42,19 @@ STAND_IN_SUFFIX = "idle"
 
 
 def _pair_key(suffix):
-    key = suffix.casefold()
+    key = re.sub(r"(?:[_-])?\d+$", "", suffix.strip()).casefold()
+    key = re.sub(r"[_-]+", "_", key)
     return "aim_to_idle" if key == "idle_aim_to_idle" else key
 
 
 def stand_in_half(pair):
     """'player' or 'weapon' when that half of a scanned pair is an idle stand-in, otherwise None."""
     suffix, player_path, weapon_path = pair
-    endings = ("_" + suffix.casefold(),)
+    endings = ("_" + _pair_key(suffix),)
     if _pair_key(suffix) == "aim_to_idle":
         endings = ("_aim_to_idle", "_idle_aim_to_idle")
     for kind, path in (("player", player_path), ("weapon", weapon_path)):
-        stem = os.path.splitext(os.path.basename(path))[0].casefold()
+        stem = _pair_key(os.path.splitext(os.path.basename(path))[0])
         # A half named differently is a variant partner (see _variant_key) unless it is the idle stand-in.
         if not stem.endswith(endings) and stem.endswith("_" + STAND_IN_SUFFIX):
             return kind
@@ -99,6 +102,9 @@ def _collect_animations(folder, prefix):
 
 def _scan_library(root, weapon_name):
     player_prefix, weapon_prefix = _prefixes(weapon_name)
+    weapon_alias_prefixes = {weapon_prefix}
+    if weapon_name.strip().casefold() == "arev":
+        weapon_alias_prefixes = {"AS_FP_Arev_"}
     player_folder = weapon_folder = None
     # The exported-files folder holds _STALKER2; older setups pointed at _STALKER2 or Animations.
     for animations_folder in (
@@ -125,7 +131,10 @@ def _scan_library(root, weapon_name):
     for prefix in _player_prefixes(weapon_name):
         for key, found in _collect_animations(player_folder, prefix).items():
             player.setdefault(key, []).extend(found)
-    weapon = _collect_animations(weapon_folder, weapon_prefix)
+    weapon = {}
+    for prefix in sorted(weapon_alias_prefixes, key=len, reverse=True):
+        for key, found in _collect_animations(weapon_folder, prefix).items():
+            weapon.setdefault(key, []).extend(found)
     ambiguous = {key for key, paths in player.items() if len(paths) != 1}
     ambiguous.update(key for key, paths in weapon.items() if len(paths) != 1)
 
@@ -397,10 +406,12 @@ def _create_base_skeleton(context, root, weapon_name, warnings=None):
         raise RuntimeError("Base skeleton setup requires a scene with no armatures other than the imported weapon rig")
 
     pairs, _, _, _ = _scan_library(root, weapon_name)
-    idle_pair = next((pair for pair in pairs if pair[0].casefold() == "idle"), None)
+    idle_pair = next((pair for pair in pairs if _pair_key(pair[0]) == STAND_IN_SUFFIX), None)
     if idle_pair is None:
-        player_prefix, weapon_prefix = _prefixes(weapon_name)
-        raise RuntimeError(f"Could not find the matching {player_prefix}idle.FBX and {weapon_prefix}idle.FBX files")
+        raise RuntimeError(
+            f'Could not find an unambiguous matching idle animation pair for "{weapon_name}" '
+            f'under "{root}" (idle or a numbered idle such as Idle_01). '
+            "Check the export folder and regenerate the ZoneKit setup export if necessary.")
 
     initial_objects = list(context.scene.objects)
     imported_objects = []
@@ -600,7 +611,7 @@ def _remove_imported(objects, actions):
             continue
 
 
-def _copy_bone_transforms(master, sources):
+def _copy_bone_transforms(master, sources, *, weapon_stand_in=False):
     claimed = {}
     for source, action in sources:
         for name in _animated_bones(action, source, master):
@@ -619,6 +630,19 @@ def _copy_bone_transforms(master, sources):
 
     constraints = []
     try:
+        if weapon_stand_in:
+            player, _action = sources[0]
+            weapon, _action = sources[1]
+            if "jnt_weapon" not in player.pose.bones:
+                raise RuntimeError("Cannot attach the idle weapon stand-in: the player has no jnt_weapon bone")
+            # A real weapon FBX already carries this motion on its object. An idle stand-in
+            # must instead follow the current player clip, retaining its own local bone pose.
+            constraint = weapon.constraints.new("COPY_TRANSFORMS")
+            constraint.name = "STALKER 2 weapon stand-in carrier"
+            constraint.target = player
+            constraint.subtarget = "jnt_weapon"
+            constraint.owner_space = constraint.target_space = "WORLD"
+            constraints.append((weapon, constraint))
         for name, source in claimed.items():
             constraint = master.pose.bones[name].constraints.new("COPY_TRANSFORMS")
             constraint.name = "STALKER 2 animation transfer"
@@ -635,9 +659,9 @@ def _copy_bone_transforms(master, sources):
 
 
 def _remove_constraints(constraints):
-    for pose_bone, constraint in constraints:
-        if constraint in pose_bone.constraints[:]:
-            pose_bone.constraints.remove(constraint)
+    for owner, constraint in constraints:
+        if constraint in owner.constraints[:]:
+            owner.constraints.remove(constraint)
 
 
 def _bake_parameters(frame_start, frame_end):
@@ -739,6 +763,7 @@ def _import_pair_visible(context, master, pair):
         constraints = _copy_bone_transforms(
             master,
             ((player_rig, player_action), (weapon_rig, weapon_action)),
+            weapon_stand_in=stand_in_half(pair) == "weapon",
         )
         # World-space copies need the master to share the imported objects' scale
         # (the FBX importer scales objects by the scene unit scale). Baked values

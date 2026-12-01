@@ -29,6 +29,7 @@ jobs:
           Arsenal.zonekit_tools.test_distribution_compose
           Arsenal.zonekit_tools.test_weapon_sockets
           Arsenal.zonekit_tools.test_world_mesh_sockets
+          Arsenal.zonekit_tools.test_release_package
       - name: Build installable zip with real LFS resources
         run: python -B Arsenal/zonekit_tools/build_release.py "$RUNNER_TEMP/arsenal-release" --tag "$GITHUB_REF_NAME"
       - name: Create draft GitHub Release
@@ -37,4 +38,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/arsenal-release/*.zip "$RUNNER_TEMP"/arsenal-release/*.sha256 \
             --verify-tag --draft --title "STALKER 2 Arsenal $GITHUB_REF_NAME" --generate-notes \
-            --notes "Install the stalker2_arsenal zip in Blender, not the Source code archives. Only the pistol replacement workflow has been tested end to end; other weapon workflows remain experimental."
+            --notes "Install the stalker2_arsenal zip in Blender, not the Source code archives. Gameplay coverage varies by donor and feature; see Arsenal/PLAN.md for current acceptance, including open Viper upgrade visibility and inspect gameplay checks."
