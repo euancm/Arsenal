@@ -70,11 +70,21 @@ def collect_materials(objects):
     return managed, game
 
 
-def write_texture(image, path):
+def write_texture(image, path, *, cache=None, force=False):
+    from .animation_cache import asset_code_data, image_data
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    source = bpy.path.abspath(image.filepath) if image.source == 'FILE' and not image.packed_file else ''
-    if source and os.path.isfile(source) and source.lower().endswith('.png'):
+    source = bpy.path.abspath(image.filepath) if image.source == 'FILE' and not image.packed_file and not image.is_dirty else ''
+    copy_source = source and os.path.isfile(source) and source.lower().endswith('.png')
+    sources = (source,) if copy_source else ()
+    payload = [asset_code_data('export_unreal'), image_data(image) if not copy_source else 'png-copy']
+    key = os.path.normcase(os.path.abspath(path))
+    if cache is not None and not force and cache.is_current(key, sources, payload):
+        print(f'[Arsenal export] {image.name}: unchanged, kept the existing PNG')
+        return
+    if copy_source:
         shutil.copyfile(source, path)
+        if cache is not None:
+            cache.record(key, sources, payload)
         return
     if image.size[0] == 0 or image.size[1] == 0:
         raise RuntimeError(f'Image "{image.name}" has no pixel data (missing file?).')
@@ -84,6 +94,8 @@ def write_texture(image, path):
         image.save(filepath=path)
     finally:
         image.file_format = previous
+    if cache is not None:
+        cache.record(key, sources, payload)
 
 
 def relative(path, root):
@@ -141,6 +153,37 @@ def inspect_animation(info, animations):
             for kind, path in found.items()}
 
 
+def grip_animation(context, info, animations):
+    from . import animation_families
+    slot = animation_families.grip_slot(context.scene)
+    if slot is None:
+        return None
+    _settings, importer, _rig, _backup, weapon, output, library = animation_export._export_basics(context)
+    pairs, *_rest = animation_export.importer._scan_library(library, importer.weapon_name.strip())
+    outputs, _status = animation_export.plan_grip_export(
+        context.scene, pairs, importer.weapon_name.strip(), weapon, output, library)
+    player = next((target for kind, _donor, target in outputs if kind == 'player' and target), None)
+    if player is None:
+        raise RuntimeError('The selected grip pose was not exported as a player animation.')
+    path = relative(player, output)
+    if path not in animations['player']:
+        raise RuntimeError('The selected grip pose was not exported; export its animation before writing the importer.')
+    weapon_path = None
+    if not slot.target:
+        weapon_target = next((target for kind, _donor, target in outputs if kind == 'weapon' and target), None)
+        if weapon_target is None or relative(weapon_target, output) not in animations['weapon']:
+            raise RuntimeError('The weapon grip pose was not exported; export its animation before writing the importer.')
+        weapon_path = info['mount'] + '/' + os.path.splitext(relative(weapon_target, output))[0]
+    return info['mount'] + '/' + os.path.splitext(path)[0], weapon_path
+
+
+def recipe_animations(export, output_root, mount, animations):
+    exported = {path for paths in animations.values() for path in paths}
+    paths = {relative(path, output_root) for item in getattr(export, 'actions', ())
+             for path in json.loads(getattr(item, 'recipe_files', '') or '[]')}
+    return sorted(mount + '/' + os.path.splitext(path)[0] for path in paths if path in exported)
+
+
 def write_unreal_import(context, *, animation_paths=None):
     export = context.scene.arsenal_export
     rig, backup, bone_joints, plan = animation_export._build_static_plan(context)
@@ -151,7 +194,11 @@ def write_unreal_import(context, *, animation_paths=None):
     animation_name = animation_export.weapon_name(context.scene)
     mount = validated_unreal_path(animation_export.mod_mount(export), 'Mod Name')
 
-    static_files = [relative(path, output_root) for _label, _stem, path in plan if os.path.isfile(path)]
+    missing = [path for _label, _stem, path in plan if not os.path.isfile(path)]
+    if missing:
+        raise RuntimeError('Static mesh files are missing from the export; export all static meshes before '
+                           'writing the importer:\n' + '\n'.join(missing))
+    static_files = [relative(path, output_root) for _label, _stem, path in plan]
     if not static_files:
         raise RuntimeError('No static meshes found in the output folder; export them first.')
     animation_files = find_animation_files(output_root, animation_name)
@@ -166,8 +213,11 @@ def write_unreal_import(context, *, animation_paths=None):
     from . import inventory_images, setup_panel, weapon_cfg, weapon_sockets, weapon_distribution, weapon_references
     info = weapon_cfg.build_context(context)
     inspect = inspect_animation(info, animation_files)
+    grip = grip_animation(context, info, animation_files)
     main, main_bones, others = static_mesh.classify_meshes(rig, context.scene, bone_joints)
     managed, game = collect_materials([main] + [obj for obj, _bones in others])
+    from .animation_cache import AssetCache
+    cache = AssetCache(output_root)
 
     weapon_folder = os.path.join(output_root, '_Stalker_2', 'weapons', category, f'p_{mesh_name}')
     textures = []
@@ -177,7 +227,7 @@ def write_unreal_import(context, *, animation_paths=None):
         for kind, image in images.items():
             stem = os.path.splitext(image.name)[0]
             path = os.path.join(weapon_folder, 'Textures', stem + '.png')
-            write_texture(image, path)
+            write_texture(image, path, cache=cache, force=export.reexport_all)
             if not any(texture['file'] == relative(path, output_root) for texture in textures):
                 textures.append({'file': relative(path, output_root), 'kind': kind})
             entry['textures'][kind] = stem
@@ -210,12 +260,15 @@ def write_unreal_import(context, *, animation_paths=None):
     localization = weapon_cfg.localization_entries(info)
     magazines = [{'sid': weapon_cfg.magazine_sid(info, magazine), 'name': magazine['name'],
                   'preinstalled': bool(magazine['preinstalled'])} for magazine in info['magazines']]
+    info['asset_cache'] = cache
+    info['force_export'] = export.reexport_all
     ui_images = inventory_images.export_images(info)
     from . import weapon_upgrades
     ui_images.extend(weapon_upgrades.export_images(info))
     from . import scope_reticles
     scope_reticles.check_reticles(info)
     reticles = scope_reticles.export_reticles(info, weapon_folder, relative)
+    cache.save()
     setup_config = setup_panel.build_config(context)
     setup_config.update(export_dir=output_root, dry_run=False, export=False)
     distribution = weapon_distribution.payload(info)
@@ -253,6 +306,7 @@ def write_unreal_import(context, *, animation_paths=None):
         'material_folder': f'{mount}/_Stalker_2/weapons/{category.replace(os.sep, "/")}/p_{mesh_name}/Materials',
         'texture_parameters': TEXTURE_PARAMETERS,
         'animations': animation_files,
+        'retimed_sequences': recipe_animations(export, output_root, mount, animation_files),
         'skeletal_mesh': skeletal_file,
         'static_meshes': static_files,
         'textures': textures,
@@ -261,6 +315,10 @@ def write_unreal_import(context, *, animation_paths=None):
     }
     if inspect:
         manifest['inspect'] = inspect
+    if grip:
+        manifest['grip_pose'], weapon_grip = grip
+        if weapon_grip:
+            manifest['weapon_grip_pose'] = weapon_grip
     if socket_payload is not None:
         manifest['weapon_sockets'] = socket_payload
     if getattr(info['cfg'], 'replace_base_weapon', False):
@@ -276,6 +334,9 @@ def write_unreal_import(context, *, animation_paths=None):
     template = os.path.join(os.path.dirname(__file__), TEMPLATE_NAME)
     with open(template, encoding='utf-8') as handle:
         script = handle.read()
+    import hashlib
+    script = script.replace('IMPORT_CACHE_CODE = None',
+                            f'IMPORT_CACHE_CODE = {hashlib.sha256(script.encode("utf-8")).hexdigest()!r}', 1)
     script = script.replace('BAKED_MANIFEST = None', f'BAKED_MANIFEST = {manifest_path!r}', 1)
     version = setup_panel.addon_version()
     script = script.replace('ARSENAL_VERSION = None', f'ARSENAL_VERSION = {version!r}', 1)

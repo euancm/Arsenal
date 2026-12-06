@@ -222,6 +222,7 @@ def fix_smoothing(obj):
 
 def _import(filepath):
     existing = {obj.as_pointer() for obj in bpy.data.objects}
+    existing_actions = {action.as_pointer() for action in bpy.data.actions}
     units = bpy.context.scene.unit_settings
     saved_scale = units.scale_length
     units.scale_length = 1.0
@@ -230,6 +231,8 @@ def _import(filepath):
     finally:
         units.scale_length = saved_scale
     created = [obj for obj in bpy.data.objects if obj.as_pointer() not in existing]
+    actions = [action for action in bpy.data.actions if action.as_pointer() not in existing_actions]
+    importer._remove_weight_lock_metadata(created, actions)
     for obj in created:
         if obj.type == 'MESH':
             fix_smoothing(obj)

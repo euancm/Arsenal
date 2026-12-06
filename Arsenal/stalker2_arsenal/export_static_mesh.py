@@ -113,7 +113,7 @@ def face_bones(mesh, obj, bone_joints):
         for vert in face.verts:
             for index, weight in vert[deform].items():
                 name = names.get(index)
-                if name:
+                if name and weight > 0:
                     totals[name] = totals.get(name, 0.0) + weight
         if totals:
             owners[face.index] = max(totals, key=totals.get)
@@ -220,9 +220,9 @@ def attachment_socket_markers(scene, rig):
     return result
 
 
-def world_reference(scene, rig, backup, root_bone='Weapon'):
-    """Snapshot idle skin transforms in weapon-root space without leaving a posed production rig."""
-    from . import bone_functions, export_animation
+def idle_actions(rig):
+    """Find authored idle candidates, preferring actions owned by this rig."""
+    from . import export_animation
     from .stalker2_animation_importer import _pair_key
     actions = export_animation.exportable_actions(rig)
     def idle_name(name):
@@ -239,6 +239,13 @@ def world_reference(scene, rig, backup, root_bone='Weapon'):
     canonical = [action for action in idle if action.name.casefold() == 'idle']
     if len(canonical) == 1:
         idle = canonical
+    return idle
+
+
+def world_reference(scene, rig, backup, root_bone='Weapon'):
+    """Snapshot idle skin transforms in weapon-root space without leaving a posed production rig."""
+    from . import bone_functions, export_animation
+    idle = idle_actions(rig)
     if len(idle) != 1:
         raise RuntimeError('World model export needs exactly one retargeted idle action. '
                            'Import/retarget idle, or rename spare idle variants before exporting.')
@@ -411,6 +418,20 @@ def plan_static_meshes(rig, bone_joints, category, output_root, scene):
     weapon_name = weapon_mesh_name(main, scene)
     folder = static_mesh_folder(output_root, validate_names(weapon_name, category), weapon_name)
     template = template_token(scene)
+    source = bmesh.new()
+    try:
+        source.from_mesh(main.data)
+        owned = set(face_bones(source, main, bone_joints).values())
+    finally:
+        source.free()
+    missing = sorted(set(main_bones) - owned)
+    if missing:
+        details = ', '.join(f'{name} -> {bone_joints[name]}' for name in missing)
+        raise ValueError(
+            f'Main weapon mesh "{main.name}" has weighted parts with no faces assigned: {details}. '
+            'Each face exports under the bone with the greatest summed vertex weight. '
+            'Check overlapping vertex-group weights and loose vertices; assign geometry to the intended '
+            'parts or remove unused influences before exporting.')
     plan = []
     for bone_name in sorted(main_bones, key=lambda name: bone_joints[name]):
         stem = static_mesh_stem(weapon_name, bone_joints[bone_name])
@@ -427,15 +448,24 @@ def plan_static_meshes(rig, bone_joints, category, output_root, scene):
     stems = [stem for _label, stem, _path in plan]
     duplicates = sorted({stem for stem in stems if stems.count(stem) > 1})
     if duplicates:
-        raise ValueError(f'These static mesh names would collide: {", ".join(duplicates)}. Two mesh objects bound '
-                         'to the rig have the same name apart from a .001 suffix or the template name; '
-                         'delete or unbind the spare copy.')
+        details = [
+            f'{stem} <- ' + ', '.join(f'"{label}"' for label, candidate, _path in plan if candidate == stem)
+            for stem in duplicates
+        ]
+        raise ValueError('These static mesh names would collide:\n' + '\n'.join(details)
+                         + '\nThe listed source objects/bone parts resolve to the same export names after '
+                         'normalizing Blender numeric suffixes and template names. Rename intended meshes '
+                         'distinctly; delete or unbind only unwanted copies.')
     return weapon_name, plan
 
 
 def export_static_meshes(context, rig, backup, bone_joints, category, output_root):
     """Write the weapon static meshes. Returns (written paths, labels skipped for lack of geometry)."""
     scene = context.scene
+    from .animation_cache import AssetCache, asset_code_data, mesh_data
+    cache = AssetCache(output_root)
+    force = getattr(getattr(scene, 'arsenal_export', None), 'reexport_all', False)
+    code = asset_code_data('export_static_mesh')
     _name, plan = plan_static_meshes(rig, bone_joints, category, output_root, scene)
     targets = {label: (stem, path) for label, stem, path in plan}
     main, main_bones, others = classify_meshes(rig, scene, bone_joints)
@@ -471,7 +501,13 @@ def export_static_meshes(context, rig, backup, bone_joints, category, output_roo
             stem, path = targets[label]
             temp = create_part_object(context, stem, pieces)
             temporaries.append(temp)
-            write_static_mesh(context, temp, path)
+            key = os.path.normcase(os.path.abspath(path))
+            payload = [code, mesh_data(context, temp)]
+            if force or not cache.is_current(key, payload=payload):
+                write_static_mesh(context, temp, path)
+                cache.record(key, payload=payload)
+            else:
+                print(f'[Arsenal export] {stem}: unchanged, kept the existing FBX')
             written.append(path)
     finally:
         for _label, pieces in jobs:
@@ -485,6 +521,7 @@ def export_static_meshes(context, rig, backup, bone_joints, category, output_roo
         for obj in scene.objects:
             obj.select_set(obj in selected)
         context.view_layer.objects.active = active
+        cache.save()
     skipped = sorted(set(targets) - {label for label, _pieces in jobs})
     return written, skipped
 

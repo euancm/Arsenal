@@ -595,6 +595,20 @@ class RetargetAnimationOperator(bpy.types.Operator):
             source_name = output.get('arsenal_source_action', '')
             if source_name and not bpy.data.actions.get(source_name):
                 output.name = source_name
+        from . import animation_families
+        try:
+            animation_families.scan_and_refresh(context.scene, rig)
+        except (OSError, ValueError, RuntimeError) as error:
+            report(self, {'WARNING'}, f'Action mapping was not refreshed: {error}')
+        from . import inventory_images
+        try:
+            for family, pointer in (('inventory', 'render_scene'), ('upgrade', 'upgrade_render_scene')):
+                scene = getattr(context.scene.arsenal_inventory, pointer)
+                if scene:
+                    inventory_images.sync_geometry(context, context.scene, family=family)
+                    inventory_images.default_view(scene)
+        except (ValueError, RuntimeError) as error:
+            report(self, {'WARNING'}, f'Inventory studio idle preview was not refreshed: {error}')
         return {'FINISHED'}
 
     def invoke(self, context, event):

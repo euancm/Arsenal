@@ -21,7 +21,8 @@ class AddonRegistrationTests(unittest.TestCase):
     def test_registration_reload_and_unregister(self):
         properties = (
             'stalker2_animation_importer', 'arsenal_export', 'arsenal_cfg',
-            'arsenal_setup', 'arsenal_ui', 'arsenal_inventory', 'arsenal_sockets',
+            'arsenal_setup', 'arsenal_ui', 'arsenal_inventory', 'arsenal_sockets', 'arsenal_variants',
+            'arsenal_families',
         )
         for _ in range(2):
             addon.register()
@@ -33,8 +34,10 @@ class AddonRegistrationTests(unittest.TestCase):
                     {cls.bl_idname for cls in addon.classes if issubclass(cls, bpy.types.Operator)},
                 )
                 self.assertNotIn('active_template', bpy.context.scene.arsenal_ui.bl_rna.properties)
+                self.assertEqual(bpy.app.handlers.save_pre.count(addon.animation_variants.clear_saved_previews), 1)
             finally:
                 addon.unregister()
+            self.assertNotIn(addon.animation_variants.clear_saved_previews, bpy.app.handlers.save_pre)
             for name in properties:
                 self.assertFalse(hasattr(bpy.types.Scene, name), name)
             importlib.reload(addon)
@@ -74,7 +77,7 @@ class AddonRegistrationTests(unittest.TestCase):
         self.assertNotIn('ARSENAL_PT_InventoryScene', {cls.__name__ for cls in addon.classes})
 
     def test_simplified_workflow_panels(self):
-        from stalker2_arsenal import export_animation, setup_panel, stalker2_animation_importer
+        from stalker2_arsenal import export_animation, setup_panel, stalker2_animation_importer, variant_editor
 
         class Layout:
             def __init__(self):
@@ -104,6 +107,11 @@ class AddonRegistrationTests(unittest.TestCase):
                 export_animation.ARSENAL_PT_ExportPanel.draw(SimpleNamespace(layout=layout), bpy.context)
             self.assertEqual(layout.properties, ['output_folder', 'reexport_all'])
             self.assertEqual(layout.operators, ['object.arsenal_export_all'])
+            bpy.context.scene.arsenal_families.slots.clear()
+            with patch.object(export_animation, 'find_export_rig', return_value=(None, None)):
+                variant_editor.ARSENAL_PT_AnimationFamilies.draw(SimpleNamespace(layout=layout), bpy.context)
+            self.assertNotIn('include_inspect', layout.properties)
+            self.assertNotIn('generate_recipes', layout.properties)
             setup_panel.ARSENAL_PT_SetupPanel.draw(SimpleNamespace(layout=layout), bpy.context)
             self.assertNotIn('dry_run', layout.properties)
             self.assertNotIn('export_additive', layout.properties)

@@ -46,12 +46,10 @@ Weapon names and descriptions use `sid_items_<ItemSID>_name` and
 See `Arsenal/doc/cfg_export.md` and the existing importer before adding localization logic.
 Do not assume external TypeScript localization utilities or retail text catalogs exist here.
 
-## Configuration files
+## External tools and reference data
 
-Stalker 2 configuration files are available for reference at X:\STALKER2ZoneKit\Stalker2\Content\GameLite\GameData
-
-## Zonekit
-The zonekit is available for testing at X:\STALKER2ZoneKit
-
-## Blender
-Blender is available for testing at C:\Program Files\Blender Foundation\Blender 5.2
+Use the contributor's installed Blender and ZoneKit locations rather than assuming
+fixed drive letters. Reference CFG files live under the ZoneKit project's
+`Content/GameLite/GameData`; they are read-only inputs, not repository dependencies.
+Incremental export caches live in the external export folder. ZoneKit's import cache
+lives in the mod's `Arsenal/import_cache.json`, outside `Content`; do not commit caches.

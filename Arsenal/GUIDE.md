@@ -324,11 +324,22 @@ struct.end
 ## 6. Arrays
 
 - **Append**: `[*] = Value` adds to the end of an array.
-- **Overwrite**: Use `{bskipref}` on the array container to wipe the old array and start fresh.
+- **Inherited-array override attempt**: `{bskipref}` is documented as ignoring the original
+  property definition, but do not assume it reliably clears every inherited array.
   - _Caveat_: on an item inheriting through `refurl`/`refkey`, a struct-level `{bskipref}` on a
     scalar array such as `FittingWeaponsSIDs` was observed to merge by index: the inherited
     entries beyond those you write survived. To truly replace such a list, write every index the
     parent uses and set unused ones to `empty`, the base game's null placeholder.
+- **Struct arrays**: the exporter already places `{bskipref}` on `WeaponStaticMeshParts`.
+  That is not proof that a shorter list removes inherited tail entries. Do not apply the
+  scalar `empty` workaround to mesh-part structs without validating the resulting native
+  data. The [CFG syntax reference](https://modding.wiki/en/stalker2heartofchornobyl/developers/ConfigFiles#reference-operators)
+  explicitly describes reference-operator behaviour as inferred.
+- **Patch versus inheritance**: [independent loader research](https://github.com/noahsemus/stalker2-immersive-fixes/blob/main/harness/docs/cfg-reference.md)
+  distinguishes `{bpatch}` merging, plain-node replacement and `removenode` deletion.
+  Applying those operations to a mod-owned inherited setup is a candidate for a focused
+  native clearing test, not yet a verified `WeaponStaticMeshParts` solution. Patching and
+  reference resolution must not be assumed to run in the order needed by that workaround.
 
 ```ini
 AllowedSaveTypes : struct.begin {bskipref}

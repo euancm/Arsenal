@@ -12,13 +12,15 @@ import os
 import sys
 
 import bpy
+import numpy as np
 
 from .retarget_animation import action_slot_curves
 
 CACHE_FILE = 'arsenal_animation_cache.json'
 CACHE_FILE_UNIFIED = 'arsenal_export_cache.json'
 CACHE_VERSION = 1
-SOURCE_MODULES = ('export_animation', 'bone_functions', 'stalker2_animation_importer', 'animation_cache')
+SOURCE_MODULES = ('export_animation', 'bone_functions', 'stalker2_animation_importer', 'animation_cache',
+                  'animation_variants')
 
 
 def _plain(value, depth=0):
@@ -66,6 +68,7 @@ def _curve_data(curve):
         data[prop] = [round(value, 6) for value in flat]
     data['keys'] = [(key.interpolation, key.easing, round(key.back, 6), round(key.amplitude, 6),
                      round(key.period, 6)) for key in curve.keyframe_points]
+    data['samples'] = [_plain(tuple(point.co)) for point in curve.sampled_points]
     return [curve.data_path, curve.array_index, curve.mute, curve.extrapolation, data,
             [_rna(modifier) for modifier in curve.modifiers]]
 
@@ -73,8 +76,9 @@ def _curve_data(curve):
 def action_data(action, slot):
     curves = sorted((_curve_data(curve) for curve in action_slot_curves(action, slot)),
                     key=lambda item: (item[0], item[1]))
-    return [action.name, slot.identifier if slot else '', _plain(tuple(action.frame_range)),
-            action.use_frame_range, action.use_cyclic, curves]
+    return [action.get('arsenal_variant_output', action.name), slot.identifier if slot else '',
+            _plain(tuple(action.frame_range)), action.use_frame_range, action.use_cyclic, curves,
+            action.get('arsenal_variant_signature', '')]
 
 
 def _armature_data(obj):
@@ -148,8 +152,77 @@ def _digest(*parts):
     return hashlib.sha256(json.dumps(parts, separators=(',', ':')).encode()).hexdigest()
 
 
+def asset_code_data(*names):
+    paths = [__file__] + [os.path.join(os.path.dirname(__file__), name + '.py') for name in names]
+    return [bpy.app.version_string] + [AssetCache._bytes_digest(path) for path in paths]
+
+
+def image_data(image):
+    """Fingerprint the pixels actually saved, including packed and unsaved edits."""
+    pixels = np.empty(len(image.pixels), dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    return [list(image.size), image.channels, image.depth, image.alpha_mode, image.colorspace_settings.name,
+            hashlib.sha256(pixels.tobytes()).hexdigest()]
+
+
+def mesh_data(context, obj):
+    """Hash the final export geometry after coordinate conversion and modifiers."""
+    evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())
+    mesh = evaluated.to_mesh(preserve_all_data_layers=True, depsgraph=context.evaluated_depsgraph_get())
+    try:
+        digest = hashlib.sha256()
+        for collection, prop, width, dtype in (
+                (mesh.vertices, 'co', 3, np.float32), (mesh.edges, 'vertices', 2, np.int32),
+                (mesh.loops, 'vertex_index', 1, np.int32),
+                (mesh.polygons, 'loop_start', 1, np.int32),
+                (mesh.polygons, 'loop_total', 1, np.int32),
+                (mesh.polygons, 'material_index', 1, np.int32),
+                (mesh.polygons, 'use_smooth', 1, np.bool_),
+                (mesh.corner_normals, 'vector', 3, np.float32)):
+            values = np.empty(len(collection) * width, dtype=dtype)
+            collection.foreach_get(prop, values)
+            digest.update(values.tobytes())
+        attributes = []
+        formats = {'FLOAT': ('value', 1, np.float32), 'INT': ('value', 1, np.int32),
+                   'INT8': ('value', 1, np.int8), 'BOOLEAN': ('value', 1, np.bool_),
+                   'FLOAT_VECTOR': ('vector', 3, np.float32), 'FLOAT2': ('vector', 2, np.float32),
+                   'FLOAT_COLOR': ('color', 4, np.float32), 'BYTE_COLOR': ('color', 4, np.float32),
+                   'QUATERNION': ('value', 4, np.float32), 'FLOAT4X4': ('value', 16, np.float32)}
+        for attribute in mesh.attributes:
+            format = formats.get(attribute.data_type)
+            if format:
+                prop, width, dtype = format
+                values = np.empty(len(attribute.data) * width, dtype=dtype)
+                attribute.data.foreach_get(prop, values)
+                content = hashlib.sha256(values.tobytes()).hexdigest()
+            else:
+                content = [_rna(item) for item in attribute.data]
+            attributes.append([attribute.name, attribute.domain, attribute.data_type, content])
+        materials = []
+        for material in obj.data.materials:
+            if material is None:
+                materials.append(None)
+                continue
+            nodes = material.node_tree.nodes if material.use_nodes else ()
+            materials.append([material.name, _rna(material),
+                              [[_rna(node), [(socket.name, _plain(socket.default_value))
+                                            for socket in node.inputs if hasattr(socket, 'default_value')],
+                                getattr(getattr(node, 'image', None), 'filepath', '')]
+                               for node in nodes],
+                              [(link.from_node.name, link.from_socket.identifier, link.to_node.name,
+                                link.to_socket.identifier) for link in material.node_tree.links]
+                              if material.use_nodes else []])
+        uv_layers = [(layer.name, layer.active_render) for layer in mesh.uv_layers]
+        return [digest.hexdigest(), attributes, materials,
+                [list(row) for row in obj.matrix_world], uv_layers,
+                mesh.uv_layers.active.name if mesh.uv_layers.active else '',
+                mesh.color_attributes.active_color_name, mesh.color_attributes.render_color_index]
+    finally:
+        evaluated.to_mesh_clear()
+
+
 class AssetCache:
-    """Content cache for textures, CFG text and localisation JSON."""
+    """Content fingerprints and output integrity checks for mesh and texture files."""
 
     def __init__(self, output_root):
         self.path = os.path.join(output_root, CACHE_FILE_UNIFIED)

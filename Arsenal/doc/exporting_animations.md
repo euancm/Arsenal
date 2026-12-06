@@ -1,19 +1,27 @@
 # Exporting animations
 
-The **5. Export** panel turns the actions on the Rigify rig back into STALKER 2 FBX files that use the original game skeletons (a player FBX and a weapon FBX per action).
+The **6. Export** panel turns the actions on the Rigify rig back into STALKER 2 FBX files that use the original game skeletons (a player FBX and a weapon FBX per action).
+
+This guide follows **1.2.0**. The historical **1.1.0 ZIP** still has
+**5. Export**, without Action Mapping or the new mesh/texture and ZoneKit import caches.
 
 ## Steps
 
 1. Select the generated rig (the one with the hidden retarget backup).
 2. Enter the weapon's English **Name** (4. Create Your Custom Weapon > Name & Description); normal file names use its lowercase letters and digits, e.g. "Cool Pistol" becomes `coolpistol`. Enter **Mod Name** in **1. Set Up**. To modify the selected vanilla item, enable **Weapon > Replace Base Weapon**: assets use `arsenal_<mod>_<name>` instead, while the item keeps its vanilla SID. See [replacement scope and setup](cfg_export.md#replacing-a-vanilla-weapon). The working folder supplies the default **Output Folder**, which can still be changed in Export.
 3. Keep each edited or replacement action's original name. The supported exception is a new [`inspect` action](#pp-weapon-framework-inspect). Other names without a donor animation are skipped with a warning (and listed as skipped in the summary); duplicate destinations and ambiguous donor files block export.
-4. Press **Export All**. Checks run automatically; there is no Refresh, All/None list, Template/Folder override or separate Validate step. Old saved action selections/overrides are ignored.
+4. Review [Action Mapping](#action-mapping) and assign the authored poses, motions and reload stages.
+5. Press **Export All**. Checks run automatically; there is no export Refresh, All/None list, Template/Folder override or separate Validate step. Old saved action selections/overrides are ignored.
 
 The template supplies the weapon category and original animation folders. All matching rig
 actions export, even unedited ones. An animation absent from the blend stays as the setup copied
 it in ZoneKit. At least one retargeted rig action is required. The import manifest includes only
 animation files from this successful export, not stale FBXs left in the output folder.
 CFG or animation failures block generation of the new import script and clear the clipboard.
+
+Single-frame pose actions are supported. Export repeats the exact sampled pose across
+one frame so the FBX contains an animation take rather than only a rest skeleton.
+The source action stays single-frame; you do not need to add duplicate or stray keys.
 
 **Unchanged animations are kept.** Export remembers what each action was baked from, in
 `arsenal_animation_cache.json` in the output folder. It skips an action when nothing has changed
@@ -25,11 +33,41 @@ check covers:
 - the bone mapping;
 - the donor animation files;
 - the frame rate;
-- the add-on version.
+- the add-on version and relevant export code;
+- variant source/reference keys, markers, pose-offset provenance and generation rules.
 
 A deleted or replaced FBX is exported again. The summary reports how many were kept, e.g.
 `120 animation files for 64 actions (0 failed, 63 unchanged and kept)`. Tick **Re-export
-Unchanged Animations** to bake everything again. Deleting the cache file does the same.
+Unchanged Files** to export animations, meshes and textures again.
+
+**Unchanged meshes and textures are kept too.** `arsenal_export_cache.json` records
+the final static/world geometry, normals, UVs, material settings and converted mount
+transforms. Geometry is still prepared and checked each time; unchanged parts skip
+the FBX writer. The skeletal carrier checks its donor FBX and export code before
+importing it. Texture checks include source PNG bytes or the actual pixels of
+packed/generated/edited images. Inventory, upgrade and reticle textures use the
+same checks. Missing or modified output files are regenerated.
+
+CFG and localisation text is inexpensive to generate, so it is always generated
+and compared with the existing file; identical text is not rewritten. Import scripts
+and manifests are regenerated and still include every required asset, including
+unchanged files. The export cache speeds up Blender export; ZoneKit uses a separate
+import cache described below.
+Deleting either cache forces the corresponding assets to export again.
+
+**ZoneKit imports also keep unchanged assets.** Freshly generated importers store
+successful imports in `<mod>/Arsenal/import_cache.json`, outside `Content`.
+They compare source file content, configured import settings, importer code and
+engine version, then check the destination packages and bulk-data files. Missing,
+modified or unsaved destination assets are reimported. A deleted export source is
+an error: run Blender **Export All** to regenerate it before importing.
+
+Material, socket, additive playback, montage and collection updates still run even
+when raw FBX/PNG imports are skipped. Cache entries are written only after the
+import and its follow-up steps finish. The completion log counts unchanged imports.
+Add `--overwrite` after the importer script path to force reimport, or delete its
+import cache. CFG files are compared directly and copied only when different.
+Existing generated import scripts must be regenerated to gain this behaviour.
 
 **Export All** shows one completion message. Successes and warnings open an Arsenal popup.
 Failures use Blender's own error popup, so the same error is not shown twice. Details remain in
@@ -46,6 +84,337 @@ the mod at that point. The import script shows a progress dialog for each stage.
 the Arsenal version that generated them. The setup script exports the textured player body last,
 after your mod's assets are saved.
 
+<a id="animation-families-unreleased"></a>
+<a id="action-mapping-unreleased"></a>
+
+## Action Mapping
+
+Included in 1.2.0 as an experimental recipe workflow; donor-specific gameplay
+acceptance is still required.
+
+**5. Action Mapping** groups editable Rigify actions under collapsible Idle, Fire,
+Reload, Holster, Attach, Melee, Jam, Fire Mode and optional Inspect headers. Author the
+ingredients, not every runtime output. Each header shows assigned/total active slots,
+excluding empty optional inputs;
+unassigned required rows show **Missing**. Families are matched
+after retargeting. While the panel is open, it refreshes after action-list, attachment,
+magazine, fire-mode or integral-silencer changes; export also refreshes the list. Use
+**Refresh Mapping** to rescan files changed outside Blender or retry a reported refresh error.
+Configured grips, magazines and installable attachments add relevant authored inputs.
+Integral silencers and fitted-by-default attachments do not need attach inputs.
+The Attach section contains only configured, attachable items: native donor rows are
+not shown separately. An unambiguous native scope/silencer attach action maps to the
+eligible configured item, ignoring integral silencers when counting candidates.
+Saved donor-row assignments transfer to the configured row unless it already has an
+explicit assignment; source actions and old saved rows are retained.
+Migration is checked once per row; Reset returns to automatic matching without
+restoring the old donor-row override.
+Melee includes entry/exit motions and three numbered attack inputs. Strike numbers
+remain distinct during donor scanning, so `melee_action_01`, `_02` and `_03` do not
+collapse into an ambiguous entry. Additional donor strikes remain available.
+Fire Mode follows **Available Fire Modes** in the order shown in Handling and Fire:
+one mode hides the family, two modes provide A to B and B to A, and three provide
+A to B, B to C and C to A. Aimed switches are generated, not separately authored.
+Where the donor has only its original outgoing switch for a starting mode, Arsenal
+retains that native output name and warns to verify the configured cycle in game.
+Known `EnGL01`/`BL01` underbarrel and grip donor names are matched to a configured
+attachment only when exactly one attachment of that kind is configured. With multiple
+choices, independent pose/motion donors remain separate slots rather than being attributed
+arbitrarily; derived state outputs warn instead of guessing.
+Attach rows remain configuration-owned, with ambiguous native attach matches left Missing.
+
+<a id="native-vertical-grips"></a>
+
+**Native vertical grips:** set the attachment's **Type** to **Grip**. Arsenal configures
+native grip routing; no base attachment selection is needed. Assign its
+**grip idle** input under Idle;
+`idle_grip`, `grip_idle` and AREV's `Idle_EnGrip01_01` are recognized for a single grip.
+The mesh can include a barrel or handguard, but a **Barrel** classification alone does
+not select native Grip routing. Gameplay activation still needs verification.
+
+AREV and Viper use the same native player weapon layer. AREV supplies one nonadditive
+sequence to both `weapon_animations.player_weapon_base_poses.grip_idle` and
+`grip_aim_idle`; Viper leaves both empty. Arsenal follows that contract:
+
+- Existing native grip clips retain their original output names and pairing.
+- Donors without a grip clip export both player and weapon `idle_grip` poses using the
+  corresponding native Idle donors as bake templates. The weapon pose includes the
+  hand target derived from the same authored action. The importer binds the player pose
+  to both grip fields on the mod-owned primary animation collection, checking readback
+  before saving.
+- For a newly generated weapon grip pose, the importer copies root-motion enablement,
+  root-lock mode and forced root locking from the compatible mod-owned weapon Idle.
+  This preserves the donor's playback contract without changing the authored tracks.
+- The exported player reference may name a skeletal mesh rather than a Skeleton asset.
+  Grip validation resolves its assigned skeleton using the same resolver as FBX import;
+  this also supports the existing base-game lookup when the named mod copy is absent.
+  It still rejects a sequence using a different skeleton and does not modify the shared
+  skeleton.
+- No extra grip firing/reload clips, attach animation or Blueprint graph edits are added.
+  Native playback remains responsible for combining the pose with weapon actions.
+- This is one shared grip pose per weapon, not a SID-keyed pose for every attachment.
+  Different selected poses for multiple configured grips are rejected rather than guessed.
+- An unassigned grip input warns instead of creating a pose. Clearing an input does not
+  delete an earlier exported asset or reset an already imported collection.
+
+Reload the source add-on, refresh Action Mapping and run **Export All**, then run the
+newly generated ZoneKit importer; older generated scripts do not contain this binding
+or the new weapon-pose requirement. A previously exported player pose alone is not
+enough. Re-export and regenerate the importer after this root-motion change; older
+scripts leave the new weapon grip's root lock at the FBX import default. Native
+player-pose import/save/reload was verified on disposable assets; the new weapon-pose
+playback settings and in-game behavior still need verification.
+
+The importer does not change animation Blueprints. If the mod-owned weapon AnimBP uses
+ordinary Idle directly, it also needs a grip branch. For example, Viper's original graph
+lacks the weapon-idle selection present in M16. In your **mod-owned** Viper AnimBP:
+
+1. Follow the M16 graph's `FirearmData.IdleType` enum blend before `WeaponIdleCached`:
+   use Viper's ordinary weapon idle as the default and the newly imported
+   `AS_arsenal_vipermod_vipercustom_fp_idle_grip` as the Grip pose. Replace any M16
+   placeholder; the sequence must use the Viper weapon skeleton.
+2. Cache that blend as `WeaponIdleCached` and use it in the downstream idle/aim blend
+   wherever the original Viper weapon Idle was used, following the M16 wiring. Do not
+   leave additional enum branches unconnected; remove unused branches or supply an
+   appropriate compatible pose.
+3. Compile and save only the mod-owned Blueprint. Test the installed grip in idle and
+   during reload, then remove it and test ordinary idle and reload. Also check aiming,
+   firing and hand tracking while turning. A correct asset preview does not prove that
+   the game selects or composes the pose correctly.
+
+Do not modify the shared base-game Blueprint or skeleton. Grip routing is separate from
+the underbarrel recipes below.
+
+The Viper retest confirms the installed grip sequence is distinct from ordinary Idle and
+is correctly referenced by both native grip fields, but Short Barrel still does not select
+the expected pose in game. Successful export/import is therefore not a grip-playback fix.
+Acceptance must cover installed-grip idle, leaving and returning to that pose during reload,
+and ordinary idle/reload after removal. Conditional grip reload blending remains unresolved;
+Arsenal must not bake a grip offset into ordinary reloads that also play without the grip.
+
+For investigation in ZoneKit Play in Editor, the read-only developer
+[grip runtime probe](../zonekit_tools/probe_grip_runtime.py) logs the active idle type,
+hand blend gates, collection and grip references roughly ten times per second for 30 seconds. Start PIE, eject with
+F8, run `py "<absolute path to probe_grip_runtime.py>"` in the Output Log's **Cmd**
+input, and return to PIE. Exercise idle and reload; the `ARSENAL_GRIP_TRACE` lines
+appear in the Output Log and ZoneKit log. No assets are saved. The probe is not a
+playback fix, and its live PIE capture still needs verification.
+
+Automatic matching handles casing, separators, common numbered names and the `unqeuip` typo;
+an unambiguous donor suffix `_01` or `-01` can also match an unnumbered action.
+Ambiguous matches are left unassigned. A match does not assert that motions are equivalent.
+For each donor-backed row, choose an Action to explicitly export that action under the donor
+name; the original donor-named action remains in the blend. The reset icon returns the row to
+automatic matching. A checkmark appears for a normalized match whose name differs from the
+donor: click it to explicitly use that action for the donor output. Clearing an explicitly
+assigned required donor-backed input skips that output with a warning. Clearing an optional
+underbarrel motion override returns that output to automatic generation. Projects whose families
+have never been initialized retain normal name-based export.
+
+Derived generation is always enabled for initialized families; there is no
+**Generate Missing Variants** checkbox. Derived outputs have no separate action selectors; existing underbarrel motion rows remain
+available as optional authored overrides:
+
+- Reload starts with **Start (Optional)**, followed by Remove Magazine, Insert Magazine
+  and Bolt Rack. Assign a short authored action here for weapons such as Viper that
+  pull the bolt back before removing the empty magazine. `reload_start` or `start_reload`
+  auto-matches this input; any action can be selected manually.
+  - Empty reload: Start (if assigned) -> Remove Magazine -> Insert Magazine -> Bolt Rack.
+  - Empty reload with Start left blank: Remove Magazine -> Insert Magazine -> Bolt Rack.
+  - Tactical reload: Remove Magazine -> Insert Magazine; Start is never included.
+  - Renewal reload: Insert Magazine only.
+  Configured extended magazines have their own Remove/Insert inputs and share the
+  optional Start and Bolt Rack.
+  Their binding follows the same default/extended magazine selection as the ZoneKit
+  importer, including custom magazine IDs.
+  Magazine attach/detach reuses the appropriate Insert/Remove input, including base magazines.
+- Aimed, canted and scoped shoot, shoot-end and empty-click outputs, and aimed fire-mode switches,
+  use the authored motion plus the Idle-to-selected-aim-pose difference.
+  Native OffsetAim/canted fire outputs use the Canted Aim pose instead of ordinary Aim.
+  Each configured scope adds an optional **[scope] firing aim pose** input under Idle.
+  Leave it blank to keep using the ordinary Aim pose. Assign a pose to use its
+  Idle-to-pose difference only for that scope's matching native scoped-fire outputs;
+  ordinary aimed fire and other scopes are unchanged. Names such as
+  `idle_aim_scope_holographic` and `idle_aim_x4_scope` auto-match when their tag matches
+  the configured scope identifier, base attachment SID or its unambiguous native Attach target
+  (for example, `sight_holographic_attach`). Any authored action can be selected manually.
+  A selected scoped pose does not require the ordinary Aim input, but still requires Idle
+  and the corresponding Shoot, Shoot End or Empty Click input.
+  Arsenal does not invent new native output names or infer a scope type from an arbitrary
+  custom SID. An unmatched assignment warns that it was not exported. If multiple
+  configured scopes match one native tag and a scoped pose is selected, export reports
+  the ambiguity instead of choosing one. This does not change scope sockets/camera alignment
+  or add a held scoped-idle animation where the donor has none.
+- Idle-to-Aim, Aim-to-Idle and canted-aim pose transitions blend the first authored
+  poses over the original donor duration, using smooth translation/scale interpolation
+  and shortest-path rotations. Matching keyed IK/FK and other custom modes are required.
+  Native scoped entry/exit transitions also use the matching configured scope pose,
+  falling back to ordinary Aim when that optional input is blank.
+- Configured underbarrel launchers and shotguns have separate **idle** (inactive) and
+  **active idle** (module selected) inputs. AREV's `Idle_EnGL01_01` and
+  `IdleActive-EnGL01_01` identify these states; `BL01` equivalents identify the shotgun.
+  Native `SwitchOn`/`SwitchOff` outputs blend between their corresponding first poses.
+  Module **shoot**, **module reload** and shotgun **module tactical reload** are independent
+  authored inputs; physical module attach/detach is not a state-wrapped weapon motion.
+  `Reload-EnGL01_01` reloads the module; it is not the main weapon's
+  `Reload-MagDefault_EnGL01_01`.
+  - Main-weapon state-qualified reloads and magazine attach/detach compose the ordinary
+    or configured-magazine stages, then apply the ordinary-Idle-to-underbarrel-idle
+    offset in the first and last 10% of the motion. The core middle motion is unchanged.
+  - State-qualified scope/silencer attach, jam, melee and holster outputs reuse their
+    corresponding authored base motion with the same endpoint windows. Equip uses only
+    the exit window; unequip uses only the entry window.
+  - Optional weapon-reload, equip, unequip and clear-jam overrides retain explicit authored
+    substitutions. Missing module poses or base ingredients warn and skip the recipe;
+    ordinary weapon shooting/reloading is never substituted for module shooting/reloading.
+  Only recognized outputs already present in the donor library are generated. Unconfigured
+  underbarrel states retain their existing name-based export behaviour.
+- Inspect has an always-available optional action selector. Assigning it includes inspect;
+  leaving it empty excludes inspect. There is no **Add Inspect Slot** checkbox.
+
+Previously imported/authored derived actions and old derived-slot assignments remain in
+the blend, but they no longer block generation or appear as authoring inputs.
+Earlier advanced variant definitions remain explicit output substitutions.
+Confirm a normalized donor-backed input match before it can feed a recipe.
+Missing or ambiguous ingredients produce explicit export warnings rather than silently
+using an old derived action. Recognized extended/increased/large/huge outputs without
+a corresponding configured magazine can reuse standard stages with a fallback warning;
+a configured extended magazine must supply its own stages.
+Stages retain their authored durations, including optional Start. They require positive
+quarter-frame durations and a whole-frame total, but need not have identical keyed
+channels. Stage recipes use the first frame of the configured **Idle** action for
+unkeyed transforms and mode channels, preserving body calibration in partial magazine
+clips. Explicit stage keys take precedence. Channels absent from Idle, or recipes
+without an assigned Idle, retain the exporter's rest/FK defaults. Source actions are
+not filled or rewritten; changing Idle invalidates the generated recipe's fingerprint.
+Small transform discontinuities blend across two frames, one on either side of a join,
+without shortening the complete motion or changing source keys. Actual IK/FK, constraint,
+object or custom-channel discontinuities still fail: match the modes while preserving
+the intended pose, rather than merely changing an IK/FK slider.
+
+The [approved overlap-blending workflow](<../../Animation Blending Brief.md>) is still in
+development. Its source-range/fingerprint and strict event-mapping backend foundation exists,
+but opt-in overlap controls and cached recipe preview are not available yet. Current recipes
+still preserve duration as described above; existing projects need no migration.
+Authored stage ranges are not automatically treated as native event provenance.
+
+Imported Maya `lockInfluenceWeights` bone properties are skin-weight editing metadata,
+not IK/FK controls. New weapon and animation FBX imports discard this property and its
+matching imported animation channels, preserving other custom properties and existing scene data.
+Existing projects are not automatically cleaned: recipes ignore their metadata channels
+unless a Blender driver references the property, including drivers on other datablocks.
+You do not need to key this flag
+across actions or remove existing keys. Source properties/keys remain unchanged;
+all other custom controls and genuine mode mismatches retain their blocking checks.
+
+**Validate** and **Export All** resolve recipes before writing animation files. Unsafe
+recipes block export instead of producing a successful-looking importer with stale donor
+motions. Generation uses the donor FBX frame rate, even if the saved scene has a different
+rate, and restores the original scene/action/pose afterwards. Ingredient actions can have
+custom names: assign the desired action in its input slot; do not rename a copied ingredient
+to a complete runtime output name.
+
+When paired player and weapon donors use different frame rates, their imported motions are
+aligned by time. Export uses the weapon donor's rate for a pair, or the real donor's rate
+when the other half is an idle stand-in, and samples each donor at its own rate. Previously
+imported or authored actions are not rewritten; check their timing before reimporting, which
+may replace an existing action.
+
+The generated importer marks only recipes included in the current export for authored-duration
+montage repair. It reads the saved mod-owned timeline before any native save: loading a shorter
+sequence can otherwise clamp events before they are retimed. Supported montages have one slot
+and contiguous, uncropped, non-looping full-clip segments. Changed clips retain their native
+positive playback rates; later segments shift without stretching unrelated clips. Sections
+and notify endpoints retain their proportions within each clip, including notify states that
+cross clip boundaries. Slot names, section links and notify payloads remain intact.
+Unsupported layouts fail explicitly, with backups outside Content and rollback on write/readback
+failure. This is not arbitrary segment-cut support. Six disposable player/weapon montages
+passed native write/reload/save, changed-duration re-import and repeat-import checks,
+including multi-clip reloads and rate-scaled aimed fire. Forced native readback failure
+restored the original package. All six also passed fresh-process readback of their saved
+references, timeline fields, event counts and playback slots.
+
+**Review every generated result in ZoneKit and in game.** Export warns for generated
+and fallback outputs because timing alone does not prove that motion, reload/attachment
+events or additive playback match the donor. For example, sampled AREV aimed-fire recipes
+have the same durations as their authored counterparts but differ in control rotations.
+Proportional event placement does not guarantee that a magazine contact, eject/insert event
+or sound matches newly authored stage boundaries. Review these in ZoneKit and in game.
+Explicitly assigned replacements and earlier advanced variant definitions are not automatically
+enrolled in recipe timing repair and still need manual timing review.
+Native grip poses use the routing described above, not baked motion transitions.
+Underbarrel endpoint recipes implement the authoring rule above, but do not establish
+equivalence to authored AREV motions or correct native attachment events. A standard-stage
+fallback alone is not an attachment transition.
+Disposable full-player sequences have passed fresh-process ZoneKit readback of their
+skeleton, duration, state endpoints and unchanged middle motion. Those nonadditive fixtures
+do not verify runtime additive composition; retain the donor's existing additive settings.
+
+### Earlier variant prototype
+
+Projects with existing definitions can still open **Earlier Variant Prototype**. It is an
+opt-in source-checkout workflow. Existing projects keep
+exporting their authored actions until **Enable Variant Exports** is enabled; individual
+definitions also start with **Export Enabled** off. No generated action replaces saved keys.
+
+1. Select the generated rig and press **Refresh** to group authored actions by family.
+   **Run Relationship Detector** also compares 17 normalized-time samples, durations,
+   channel structure, local transforms and endpoints. Select an entry to see measured
+   duration/curve/residual information; full measurements are printed to the console.
+   A suggestion is not proof of donor equivalence and never enables export automatically.
+2. Under **Reusable Pose Offsets**, create a **New Offset**, choose authored **From Pose**
+   and **To Pose** reference actions, and **Compute Pose Offset**. The first frames define
+   per-control deltas `target_basis @ source_basis.inverted()`, in control-local space.
+   Arbitrary compatible pairs work, not only idle/aim. Recompute after changing references,
+   rig rest hierarchy or rotation modes. Referenced actions remain ordinary editable actions.
+3. Select an authored family entry, press **New Variant**, choose **Source Action** and enter
+   the exact original donor **Generated Action Name**. Select the computed **Pose Offset**.
+   **Use Suggestion** instead creates a reviewed definition/offset from the selected pair,
+   still disabled for export.
+4. Choose **Pose Offset** for a constant local delta, or **Attachment Transition** to fade
+   the same delta out at entry and back in at exit. **Blend In % / Blend Out %** default to
+   10% each, using smoothstep weights. These are editable starting values, not measured game
+   constants; middle poses match the source at the export's quarter-frame bake samples.
+5. **Regenerate Single Variant** or **Generate & Preview All** makes disposable previews.
+   The first is assigned to the rig; others are available in Blender's Action Editor as
+   `__ArsenalPreview_<output>`. Do not edit them. **Clear Previews**, saving the blend or
+   disabling the add-on restores the authored binding and removes owned unused previews.
+   An action explicitly adopted by another object/NLA/fake user is retained with a console
+   warning, still excluded from normal export. A newly selected authored action is not replaced.
+6. Only after checking motion and **target donor duration**, enable the definition and the
+   global export switch. If that output already has an authored action, explicitly enable
+   **Use Generated on Export**. The original remains intact. Duplicate, unknown, stale or
+   incompatible definitions block export; the usual donor names and one-sided pairing apply.
+
+Source duration is retained. Earlier explicit prototype variants do **not** automatically
+retime target montage notifies/sections,
+prove additive runtime composition or automatically fit different-duration aim clips.
+For example, real Viper raw empty-click donors span frames 1-12 versus 1-24 when aimed;
+an idle/aim delta does not reproduce their motion. Similar names are not a safe replacement rule.
+Preview and gameplay-test each enabled relationship. Generated export actions are made one
+at a time and removed even after failure; the cache includes their inputs and provenance.
+
+### Segment previews and current limits
+
+Choose **Exclude Segments (Preview)** and add source **Action pose markers** named
+`RackBolt:start` / `RackBolt:end`, for example. Enter `RackBolt` in **Exclude Segments**;
+use commas for multiple distinct, non-overlapping segments. Timeline markers are not used.
+The preview shortens the action and resamples the surviving motion; inspect joins yourself.
+There is no automatic continuity repair. **Segment export is blocked**, including when
+Export Enabled is accidentally left on, until cut-specific native notify/section remapping is verified.
+
+Each definition currently has one rule, not a stack. Generated previews/raw importer sources
+cannot be used as bases. Flatten multi-layer/multi-slot sources and keep keyed IK/FK, custom,
+constraint and object channels compatible with the references throughout the action.
+Unused imported `lockInfluenceWeights` metadata is exempt as described above. Existing
+advanced offsets may request **Compute Pose Offset** once after updating to metadata-aware
+validation; automatic Action Mapping recipes recompute their offsets themselves.
+Affected controls require positive scale and matching Euler/quaternion keys; axis-angle pose
+generation and sheared pose deltas are rejected. Key active IK-base transforms before deriving
+their local offsets rather than relying on the normal exporter's implicit FK fallback.
+The detector samples controls, not evaluated deform motion, and can miss between-sample
+differences. Refresh the family list after renaming actions/definitions.
+
 ## PP Weapon Framework inspect
 
 Author an action named **`inspect`** on the generated rig, keying both hands and weapon
@@ -54,8 +423,9 @@ complete player/weapon `idle` donor pair in the original library: Arsenal uses i
 export skeletons, not for the inspect motion. No donor inspect clip is needed.
 
 Run **Export All**, then run its **newly generated importer** in ZoneKit. There is no
-additional Blender checkbox or manual montage/AnimCollection wiring. The experimental
-native magazine **Inspect** option is unrelated and is not required.
+additional Blender checkbox or manual montage/AnimCollection wiring.
+In ZoneKit's **Python** input mode, paste the bare script path without `py` or
+quotes. The `py "<path>"` form is for **Cmd** input mode instead.
 
 The importer requires a current PP Weapon Framework source plugin with inspect support
 and declares the framework dependency even when the weapon has no structural attachments.
@@ -67,6 +437,15 @@ It creates two mod-owned, single-sequence montages:
   `AnimSequences/fp/Unique` subfolder, using `DefaultSlot`.
 
 These are the names and locations the framework resolves from the weapon's AnimBP.
+The native weapon layer applies the player slot as a mesh-space additive overlay.
+Arsenal configures player inspect relative to frame 0 of the mod-owned
+`Idle/AS_fp_<weapon>_idle`; that non-additive idle must exist and use the same
+skeleton. The weapon sequence remains non-additive and inherits forced root locking,
+the root-lock reference mode and root-motion enablement from the mod-owned
+`AnimSequences/fp/Idle/AS_<weapon>_fp_idle`, which must also exist with the same skeleton.
+Fresh FBX imports otherwise lack the donor's root lock and can expose the weapon
+root's calibration translation during inspect. This changes playback settings,
+not authored keys, timing or positional offsets.
 Arsenal creates fresh montages rather than copying draw/fire notifies. Re-import rebuilds
 Arsenal-generated inspect montages to follow the current sequences and durations. Do not
 edit those generated montages manually. A conflicting authored montage is reported rather
@@ -77,6 +456,15 @@ Arsenal does not install a second input implementation. Activate the framework i
 and use its configured inspect binding. Package and **Prepare Release** as usual.
 Preview and gameplay-test the new animation, including aiming/firing/reloading interruptions;
 successful asset generation alone does not establish runtime acceptance.
+Viper gameplay testing confirmed triggering and firing interruption, but the
+vertical offset persisted after the player additive repair: the gun and both hands
+rise together immediately. Native readback then found weapon inspect lacked the
+forced reference-pose root lock used by working weapon Idle/reload/equip. Its root
+track contains a 147.534 cm height offset while the mesh reference root is at zero.
+The importer now preserves that weapon root-lock contract too. Re-export with
+current source to regenerate the importer, then re-import and repackage.
+Correct inspect positioning and blending still need a fresh gameplay check;
+do not move the authored animation to compensate.
 
 ## Preparing the packaged mod
 
@@ -84,7 +472,9 @@ Run the latest generated importer in ZoneKit. It creates **prepare_release.py** 
 mod's **Arsenal** folder. Use ZoneKit's **Package Mod**, wait for successful completion,
 then run `py "<full path to Arsenal/prepare_release.py>"` in ZoneKit's Python bar, or open
 that generated file in Blender's Text Editor and choose **Run Script**. No `.cmd` file is
-needed. It creates and verifies a separate release copy without changing
+needed. If the mod depends on PP Weapon Framework, the import completion dialog shows
+the exact command and warns not to distribute the original package. Preparation runs
+after packaging, not automatically during import. It creates and verifies a separate release copy without changing
 your editor settings or original packages. Install/distribute the files from the folder it
 opens; do not install both the old editor-mode package and the prepared copy.
 See [release preparation and framework requirements](cfg_export.md#preparing-a-release-package).
@@ -122,6 +512,8 @@ Blender can keep an unkeyed control where you left it while editing another acti
 each action independently and resets unkeyed transforms to rest, so one animation's changes do not
 leak into the others. This can make a hand jump away from the gun or an elbow bend differently in
 the FBX, even though the viewport looked correct.
+Action Mapping stage recipes first fill omitted channels from their configured Idle pose.
+Key a channel in the stage when it should differ from that baseline.
 
 ### Which controls need keys?
 
@@ -240,7 +632,13 @@ when it is still named after the donor); mapped joints and attachment object nam
 the part names. The weapon category is inferred from the selected template, not entered manually.
 
 - Every mesh bound to the weapon rig (parented to it, or with an Armature modifier pointing at it) is exported.
-- The **main weapon mesh** is the one weighted to the most weapon bones. Its object name is the weapon name (`e9`), and it is split per bone: each face goes to the bone with the highest summed vertex weight, and the file is `SM_wpn_e9_SM_<joint>` (for example `Weapon` → `jnt_offset` → `SM_wpn_e9_SM_offset`). Bones with no faces are skipped with a warning.
+- The **main weapon mesh** is the one weighted to the most weapon bones. Its object name is the weapon name (`e9`), and it is split per bone: each face goes to the bone with the highest summed positive vertex weight, and the file is `SM_wpn_e9_SM_<joint>` (for example `Weapon` → `jnt_offset` → `SM_wpn_e9_SM_offset`). A positively weighted bone with no assigned faces blocks export in preflight: otherwise the CFG would reference a mesh that cannot be written.
+- If a part has vertices but no assigned faces, check overlapping vertex groups, not just
+  whether its group exists. Vertices weighted equally to both `jnt_bullet` and
+  `jnt_bullet_shell` cannot produce both parts from the same faces. Select the intended
+  shell geometry and remove its unintended bullet influence, retaining its shell weight;
+  do not delete the shell geometry. Weights only on loose vertices cannot produce a part.
+  Zero-weight group assignments do not own faces.
 - If the main mesh still has the template's name (`udp`), the custom weapon name supplies its export namespace instead (`coolpistol`). The object itself is not renamed. Keeping the retail folder/file names would make ZoneKit classify those assets as overrides, replacing UDP and its unique variants. Artist-assigned custom mesh names are still respected. The CFG and import manifest use the same resolved name.
 - In **Replace Base Weapon** mode, all static meshes use the mod-qualified replacement namespace
   regardless of the main object's name. Replacement is implemented by patching the selected item
@@ -249,7 +647,14 @@ the part names. The weapon category is inferred from the selected template, not 
 - Attachment names drop an existing `SM_` prefix and Blender's `.001` suffix, and replace a
   standalone donor token with the weapon namespace. For example, `SM_pt_udp_mag_full.001`
   becomes `SM_wpn_e9_SM_pt_e9_mag_full`, not a doubled-prefix or donor-named asset.
-- Object names must be unique after naming; collisions block Export All.
+- Object names must be unique after naming; collisions block Export All. The error lists
+  each conflicting output name followed by its source object/bone-part names.
+  Numeric suffixes such as `.001` and `.002` do not make distinct export names.
+  Rename intentionally different meshes distinctly; delete or unbind only unwanted copies.
+- Generating the Unreal importer requires every planned static FBX to exist, not merely
+  one of them. Missing files block importer generation without overwriting the old script.
+  Correct the source geometry/weights and export again; do not run the old importer
+  after a blocked export.
 - First-person `AnimMesh` pieces are taken from the rest pose, so the current pose does not matter.
 - Bone-mounted parts use their bone head as origin (translation only). Custom socket-mounted
   attachments use the socket's full local frame, including rotation.
@@ -356,6 +761,7 @@ isolated virtual-attachment composition do not validate the complete runtime gra
 
 The legacy FBX importer can reset an existing sequence's additive mode and reference settings
 when replacing it. The script captures those settings before import and restores them afterwards.
+It checks the restored values and reports an error instead of silently saving a missing reference.
 If an exported player overlay has already lost its additive settings, the script recovers them
 from the matching template sequence, using the mod's matching reference animation when available.
 Existing nonzero additive modes and custom reference settings are preserved. Plain `idle` and
@@ -457,7 +863,15 @@ animation for the item and the weapon stays in the attach state: the scope is
 invisible, and the weapon cannot fire or sprint. Check
 `collection attaching_by_sid: <your SID> copied from <donor SID>` in the log.
 Donor montages outside the mod cannot be copied; a warning asks you to add the entry
-by hand.
+by hand. A failed donor copy for a permanent structural part blocks import.
+
+Permanent structural/technician parts without attach donors use mod-owned copies of
+the weapon's `EquipWeapon` pair, with a `FinishRequestedInstallAttach` notify at
+0.03 seconds on the character montage. The same pair can finish installing any of
+these parts; it does not spawn a hard-coded donor SID. Detach clips remain empty.
+The importer repairs empty structural entries written by older versions, preserves
+complete custom pairs and rejects partially authored pairs. Regenerate the import
+script before importing; existing generated scripts embed the older implementation.
 
 Check `collection <map>: <donor SID> -> <your SID> (replaced)` in the log.
 The exact resulting keys and values are checked before saving; failed readback

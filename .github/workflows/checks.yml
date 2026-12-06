@@ -1,0 +1,36 @@
+name: Check source checkout
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test asset-free workflows
+        run: >-
+          python -B -m unittest
+          Arsenal.zonekit_tools.test_build_release
+          Arsenal.zonekit_tools.test_unreal_setup
+          Arsenal.zonekit_tools.test_animation_import
+          Arsenal.zonekit_tools.test_montage_timing
+          Arsenal.zonekit_tools.test_completion_notifications
+          Arsenal.zonekit_tools.test_weapon_distribution
+          Arsenal.zonekit_tools.test_distribution_compose
+          Arsenal.zonekit_tools.test_weapon_sockets
+          Arsenal.zonekit_tools.test_world_mesh_sockets
+          Arsenal.zonekit_tools.test_release_package
+          Arsenal.zonekit_tools.test_grip_runtime_probe
+      - name: Validate installable package and bundled LFS resources
+        run: python -B Arsenal/zonekit_tools/build_release.py "$RUNNER_TEMP/arsenal-check"

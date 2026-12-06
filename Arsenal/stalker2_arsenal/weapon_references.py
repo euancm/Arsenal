@@ -15,6 +15,7 @@ FRAMEWORK_TEMPLATES = {
     'handguard': 'PPWF_Handguard',
     'stock': 'PPWF_Stock',
 }
+AUTOMATIC_TEMPLATES = {**FRAMEWORK_TEMPLATES, 'grip': 'EN_Grip_1'}
 
 
 def required_plugins(info):

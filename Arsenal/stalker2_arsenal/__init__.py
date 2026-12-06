@@ -1,10 +1,10 @@
 bl_info = {
     "name": "Stalker 2 Arsenal",
     "author": "euanm.com, based on OneClickRig by Artem Poletsky",
-    "version": (1, 1, 0),
+    "version": (1, 2, 0),
     "blender": (5, 2, 2),
     "location": "View3D > Sidebar > STALKER 2",
-    "description": "Import STALKER 2 animations, generate a Rigify rig, and retarget actions",
+    "description": "Create STALKER 2 weapons with Rigify, CFG editing and incremental export/import",
     "warning": "",
     "wiki_url": "",
     "category": "Rigging",
@@ -25,6 +25,15 @@ if "bpy" in locals():
     importlib.reload(export_static_mesh)
     importlib.reload(export_animation)
     importlib.reload(export_unreal)
+    if "animation_variants" in locals():
+        importlib.reload(animation_variants)
+        if "animation_families" in locals():
+            importlib.reload(animation_families)
+        else:
+            from . import animation_families
+        importlib.reload(variant_editor)
+    else:
+        from . import animation_variants, animation_families, variant_editor
     importlib.reload(weapon_presets)
     if "weapon_upgrades" in locals():
         importlib.reload(weapon_upgrades)
@@ -75,6 +84,7 @@ else:
     from . import export_static_mesh
     from . import export_animation
     from . import export_unreal
+    from . import animation_variants, animation_families, variant_editor
     from . import weapon_presets
     from . import weapon_upgrades
     from . import distribution_compose
@@ -118,6 +128,9 @@ classes = (
     mapping_editor.SaveMappingOperator,
     mapping_editor.RemoveMappingOperator,
     mapping_editor.AddPrefixOperator,
+    *animation_variants.CLASSES,
+    *animation_families.CLASSES,
+    *variant_editor.CLASSES,
     *export_animation.CLASSES,
     *export_unreal.CLASSES,
     *weapon_cfg.CLASSES,
@@ -138,11 +151,20 @@ def register():
     bpy.types.Scene.arsenal_setup = bpy.props.PointerProperty(type = setup_panel.ARSENAL_SetupProps)
     bpy.types.Scene.arsenal_inventory = bpy.props.PointerProperty(type=inventory_images.ARSENAL_InventoryProps)
     bpy.types.Scene.arsenal_sockets = bpy.props.PointerProperty(type=weapon_sockets.ARSENAL_SocketState)
+    bpy.types.Scene.arsenal_variants = bpy.props.PointerProperty(type=animation_variants.ARSENAL_VariantState)
+    bpy.types.Scene.arsenal_families = bpy.props.PointerProperty(type=animation_families.ARSENAL_FamilyState)
     bpy.types.Object.arsenal_socket_id = bpy.props.StringProperty()
 
     bpy.types.Scene.arsenal_ui = bpy.props.PointerProperty(type = mapping_editor.ARSENAL_IU_Props)
+    animation_variants.register_handlers()
+    animation_families.register_handlers()
 
 def unregister():
+    inventory_images.cancel_thumbnail_refresh()
+    animation_families.unregister_handlers()
+    animation_variants.unregister_handlers()
+    del bpy.types.Scene.arsenal_families
+    del bpy.types.Scene.arsenal_variants
     del bpy.types.Scene.stalker2_animation_importer
     del bpy.types.Scene.arsenal_export
     del bpy.types.Scene.arsenal_cfg

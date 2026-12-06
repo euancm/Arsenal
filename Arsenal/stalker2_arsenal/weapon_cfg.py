@@ -181,9 +181,8 @@ class ARSENAL_CfgMagazine(bpy.types.PropertyGroup):
         description='Make this weapon compatible with a magazine already defined by the game or another mod; '
                     'do not create a new magazine item or export its meshes or text')
     weapon_image_layers: bpy.props.BoolProperty(
-        name='Weapon-specific Image Layers (optional)',
-        description='Render aligned inventory/upgrade overlays for this weapon only; the owning item '
-                    'still supplies magazine behaviour, meshes and its standalone icon')
+        name='Legacy Image Layers Setting',
+        description='Retained for saved projects; referenced magazines always use weapon-specific layers')
     existing_sid: bpy.props.StringProperty(name='Existing Magazine SID')
     extra_weapon_sids: bpy.props.StringProperty(
         name='Extra Weapon SIDs',
@@ -414,7 +413,8 @@ class ARSENAL_CfgUpgrade(bpy.types.PropertyGroup):
     required: bpy.props.StringProperty(name='Prerequisite Upgrade IDs',
                                       description='Comma-separated IDs of other upgrades in this custom tree')
     blocking: bpy.props.StringProperty(name='Mutually Exclusive Upgrade IDs',
-                                      description='Cannot be installed while any listed upgrade is installed.')
+                                      description='Cannot be installed while any listed upgrade is installed. '
+                                                  'For swappable parts use Shares installation slot with instead.')
     interchangeable: bpy.props.StringProperty(name='Interchangeable Upgrade IDs',
                                               description='Occupies the same upgrade slot; installing this upgrade replaces listed IDs.')
     attachments: bpy.props.StringProperty(name='Attachment SIDs',
@@ -730,9 +730,9 @@ class ARSENAL_WeaponCfg(bpy.types.PropertyGroup):
     magazines: bpy.props.CollectionProperty(type=ARSENAL_CfgMagazine)
     active_magazine: bpy.props.IntProperty()
     native_magazine_features: bpy.props.BoolProperty(
-        name='Enable Native Magazine Features',
+        name='Planned Magazine Features (Metadata Only)',
         default=False,
-        description='Optional advanced native variants; leave off to use the existing Arsenal magazine system')
+        description='Show future feature intent switches; these only record metadata and do not enable gameplay')
     native_visible_rounds: bpy.props.BoolProperty(
         name='Visible Individual Rounds',
         default=False,
@@ -918,7 +918,7 @@ def collect_attachments(cfg, others):
             raise RuntimeError(f'Attachment "{item.name}" needs a separate mesh weighted to a mapped weapon bone.')
         if not SAFE_ID.fullmatch(item.socket):
             raise RuntimeError(f'Attachment "{item.name}" needs a valid socket name.')
-        template = (weapon_references.FRAMEWORK_TEMPLATES.get(item.kind, '')
+        template = (weapon_references.AUTOMATIC_TEMPLATES.get(item.kind, '')
                     if not item.use_existing else '') or item.template_sid.strip() or (
             'EN_Silen_2' if item.kind == 'silencer' else 'EN_Laser_1' if item.kind == 'laser' else '')
         if not item.use_existing and not SAFE_ID.fullmatch(template):
@@ -1313,17 +1313,20 @@ def player_attributes(info):
 
 
 def general_setup(info):
+    from . import weapon_references
+
     cfg = info['cfg']
     if not cfg.fire_modes:
         raise RuntimeError('Enable at least one fire mode in Handling & Fire.')
     if cfg.default_fire_mode not in cfg.fire_modes:
         raise RuntimeError('The default fire mode must be enabled in Handling & Fire.')
     preset = PRESETS[cfg.setup_template]
+    upgrade_rows = weapon_upgrades.collect(info)
     projectile = 'P' + cfg.caliber[1:]
     writer = Writer()
     general_sid = info.get('general_sid', info['sid'])
-    writer.begin(general_sid, '{refurl=@BaseGame/WeaponData/WeaponGeneralSetupPrototypes.cfg;'
-                 f'refkey={preset["general_ref"]}}}')
+    writer.line(f'// Arsenal mesh-free donor: {preset["general_ref"]}')
+    writer.begin(general_sid, f'{{refkey={general_sid}_ArsenalMeshFreeBase}}')
     writer.line('//Base info')
     writer.line(f'SID = {general_sid}')
     writer.line()
@@ -1457,7 +1460,7 @@ def general_setup(info):
         writer.line('IconPosY = 0')
         settings = magazine.get('settings')
         image = image_reference(info, settings, 'inventory', f'Mag{magazine["name"]}')
-        if not magazine.get('existing_sid') or (settings and settings.weapon_image_layers):
+        if not magazine.get('existing_sid') or image:
             writer.line(f"WeaponSpecificIcon = " + (image or
                         f"Texture2D'{GAME_ICONS}/Integral/T_inv_w_integral_{icon}.T_inv_w_integral_{icon}'"))
         writer.end()
@@ -1470,7 +1473,6 @@ def general_setup(info):
             writer.line(f'MeshInWorldPrototypeSID = {item["sid"]}')
         writer.line(f'Socket = {item["socket"]}')
         settings = item['settings']
-        from . import weapon_references
         framework = not item.get('existing_sid') and item['kind'] in weapon_references.FRAMEWORK_TEMPLATES
         properties = json.loads(settings.donor_properties) if settings.donor_properties and not framework else {}
         def property_value(key, value):
@@ -1491,7 +1493,6 @@ def general_setup(info):
             property_value(key, value)
         if item['kind'] == 'silencer' and 'Muzzle' not in properties:
             writer.line('Muzzle = SilencerMuzzle')
-        from . import weapon_references
         _targets, static = weapon_references.hide_targets(
             info, settings.hide_default_mesh, item['name'] + ' replaces')
         if static:
@@ -1504,10 +1505,23 @@ def general_setup(info):
         # Donor overlays depict a different weapon; only layers rendered for this weapon are used.
         image = image_reference(info, item.get('settings'), 'inventory', f'Attach{item["name"]}')
         writer.line(f'WeaponSpecificIcon = {image or ""}')
-        if cfg.keep_upgrades:
-            for key in ('RequiredUpgradeIDs', 'BlockingUpgradeIds'):
-                if properties.get(key):
-                    property_value(key, properties[key])
+        for key in ('RequiredUpgradeIDs', 'BlockingUpgradeIds'):
+            if not properties.get(key):
+                continue
+            gates = {}
+            for position, donor_sid in properties[key].items():
+                if cfg.keep_upgrades:
+                    gates[position] = donor_sid
+                    continue
+                matches = [row for row in upgrade_rows if row['settings'].template_sid == donor_sid]
+                if len(matches) > 1:
+                    original_name = donor_sid.split('_Upgrade_', 1)[-1]
+                    matches = [row for row in matches if row['settings'].name == original_name]
+                if len(matches) != 1:
+                    raise RuntimeError(f'Attachment "{item["name"]}": {key} needs exactly one custom '
+                                       f'upgrade based on "{donor_sid}"; found {len(matches)}.')
+                gates[position] = matches[0]['sid']
+            property_value(key, gates)
         writer.end()
         index += 1
     writer.end()
@@ -1518,12 +1532,15 @@ def general_setup(info):
         for index, magazine in enumerate(preinstalled):
             writer.begin(f'[{index}]')
             writer.line(f'AttachSID = {magazine_sid(info, magazine)}')
-            writer.line('bHiddenInInventory = false')
+            writer.line('bHiddenInInventory = true')
             writer.end()
         for index, item in enumerate(installed_attachments, start=len(preinstalled)):
             writer.begin(f'[{index}]')
             writer.line(f'AttachSID = {item["sid"]}')
-            writer.line('bHiddenInInventory = false')
+            hidden = (not item.get('existing_sid') and
+                      (item['kind'] in weapon_references.FRAMEWORK_TEMPLATES or
+                       item.get('technician_only', False)))
+            writer.line(f'bHiddenInInventory = {str(hidden).lower()}')
             writer.end()
         writer.end()
     else:
@@ -1642,22 +1659,18 @@ def write_cfg_files(context):
     if not info['output_root']:
         raise RuntimeError('Choose an output folder.')
     written = []
-    from .animation_cache import AssetCache
-    cache = AssetCache(info['output_root'])
     for relative, text in cfg_files(info).items():
         path = os.path.join(info['output_root'], relative)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        key = os.path.normcase(os.path.abspath(path))
-        if not cache.is_current(key, payload=text):
+        try:
+            with open(path, encoding='utf-8', newline='') as handle:
+                current = handle.read() == text
+        except FileNotFoundError:
+            current = False
+        if not current:
             with open(path, 'w', encoding='utf-8', newline='\n') as handle:
                 handle.write(text)
-            cache.record(key, payload=text)
-        elif not os.path.isfile(path):
-            with open(path, 'w', encoding='utf-8', newline='\n') as handle:
-                handle.write(text)
-            cache.record(key, payload=text)
         written.append(path)
-    cache.save()
     return written, info
 
 
@@ -2043,7 +2056,8 @@ class ARSENAL_OT_CfgReferences(bpy.types.Operator):
             'replace_default_mesh': 'Choose the parts that disappear when this upgrade is installed. '
                                     'You can select more than one.',
             'required': 'Choose upgrades that must be installed before this upgrade becomes available.',
-            'blocking': 'Choose upgrades that cannot be installed together with this upgrade.',
+            'blocking': 'Choose upgrades that block installation. For swappable parts use '
+                        'Shares installation slot with instead.',
             'interchangeable': 'Choose upgrades that share an installation slot with this upgrade.',
             'attachments': 'Choose the attachments this upgrade installs on the weapon.',
         }.get(properties.field, cls.bl_description)
@@ -2343,14 +2357,6 @@ class ARSENAL_PT_CfgAmmo(_CfgSubPanel, bpy.types.Panel):
         cfg = context.scene.arsenal_cfg
         layout = self.layout
         self.props(context, ('max_ammo', 'caliber', 'dead_ammo_min', 'dead_ammo_max'))
-        layout.prop(cfg, 'native_magazine_features')
-        if cfg.native_magazine_features:
-            options = layout.box()
-            options.label(text='Optional Native Magazine Features', icon='SETTINGS')
-            options.prop(cfg, 'native_visible_rounds')
-            options.prop(cfg, 'native_ammo_check')
-            options.prop(cfg, 'native_inspect')
-            options.prop(cfg, 'native_emergency_reload')
         layout.label(text='Magazines (empty list = detect automatically)')
         row = layout.row()
         row.template_list('ARSENAL_UL_CfgMagazines', '', cfg, 'magazines', cfg, 'active_magazine', rows=3)
@@ -2392,16 +2398,13 @@ class ARSENAL_PT_CfgAmmo(_CfgSubPanel, bpy.types.Panel):
                 col.prop(item, name)
             if item.use_existing:
                 layout.label(text='Defined by the owning mod; it must support this weapon.')
-                col.prop(item, 'weapon_image_layers')
-                if item.weapon_image_layers:
-                    col.prop(item, 'full_object', text='Preview Full Mesh')
+                col.prop(item, 'full_object', text='Preview Full Mesh')
             elif not item.preinstalled:
                 box = layout.box()
                 box.label(text='Magazine Name & Description')
                 draw_localization(box, item, magazine_index=cfg.active_magazine)
             from . import inventory_images
-            if not item.use_existing or item.weapon_image_layers:
-                inventory_images.draw_images(layout, context, cfg.active_magazine)
+            inventory_images.draw_images(layout, context, cfg.active_magazine)
 
 
 class ARSENAL_PT_CfgAttachments(_CfgSubPanel, bpy.types.Panel):

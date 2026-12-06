@@ -342,6 +342,7 @@ class ExportIKControlsTests(unittest.TestCase):
             def run():
                 cache = AnimationCache(output, bpy.context, self.rig, self.rig, mapping, ex.BAKE_SUBSTEPS)
                 with patch.object(ex, 'resolve_animation_mapping', return_value=(mapping, [])), \
+                        patch.object(ex, 'set_donor_frame_rate'), \
                         patch.object(ex, 'export_action', side_effect=write) as export, \
                         redirect_stdout(StringIO()):
                     written, failures = ex.run_exports(bpy.context, self.rig, self.rig, plans, cache)

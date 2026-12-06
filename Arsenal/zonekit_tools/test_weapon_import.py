@@ -55,6 +55,60 @@ class WeaponImportTests(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory(prefix='arsenal-weapon-import-')
         self.addCleanup(self.folder.cleanup)
 
+    def test_fbx_imports_strip_weight_lock_metadata_without_touching_existing_rigs(self):
+        source = make_rig('fixture')
+        owners = (source, source.data, source.data.bones['Weapon'], source.pose.bones['Weapon'])
+        for owner in owners:
+            owner['lockInfluenceWeights'] = False
+            owner['author_control'] = 0.75
+        path = str(Path(self.folder.name) / 'metadata.fbx')
+        bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={'ARMATURE'},
+                                 use_custom_props=True, bake_anim=False, add_leaf_bones=False)
+        for import_fbx in (weapon._import, animation._fbx_import):
+            with self.subTest(importer=import_fbx.__module__):
+                result = import_fbx(path)
+                objects, actions = result if isinstance(result, tuple) else (result, [])
+                try:
+                    rig = next(obj for obj in objects if obj.type == 'ARMATURE')
+                    imported = (rig, rig.data, *rig.data.bones, *rig.pose.bones)
+                    self.assertTrue(all('lockInfluenceWeights' not in owner for owner in imported))
+                    self.assertEqual(rig.pose.bones['Weapon']['author_control'], 0.75)
+                    self.assertTrue(all('lockInfluenceWeights' in owner for owner in owners))
+                    self.assertTrue(all(owner['author_control'] == 0.75 for owner in owners))
+                finally:
+                    animation._remove_imported(objects, actions)
+
+    def test_weight_lock_cleanup_removes_only_matching_imported_animation_channels(self):
+        existing = make_rig('existing')
+        existing.pose.bones['Weapon']['lockInfluenceWeights'] = False
+        existing.pose.bones['Weapon'].keyframe_insert('["lockInfluenceWeights"]', frame=1)
+        original_action = existing.animation_data.action
+        rig = make_rig('new')
+        owners = (rig, rig.data, rig.data.bones['Weapon'], rig.pose.bones['Weapon'])
+        for owner in owners:
+            owner['lockInfluenceWeights'] = False
+            owner['author_control'] = 0.75
+            for frame in (1, 11):
+                owner.keyframe_insert('["lockInfluenceWeights"]', frame=frame)
+                owner.keyframe_insert('["author_control"]', frame=frame)
+        rig.pose.bones['Weapon'].location.x = 2
+        rig.pose.bones['Weapon'].keyframe_insert('location', frame=11)
+        actions = [action for action in bpy.data.actions if action != original_action]
+        before = {(action.name, slot.identifier, curve.data_path, curve.array_index):
+                  [(tuple(point.co), point.interpolation) for point in curve.keyframe_points]
+                  for action in actions for slot in action.slots
+                  for curve in export_animation.action_slot_curves(action, slot)
+                  if not curve.data_path.endswith('["lockInfluenceWeights"]')}
+        animation._remove_weight_lock_metadata([rig], actions)
+        self.assertTrue(all('lockInfluenceWeights' not in owner for owner in owners))
+        after = {(action.name, slot.identifier, curve.data_path, curve.array_index):
+                 [(tuple(point.co), point.interpolation) for point in curve.keyframe_points]
+                 for action in actions for slot in action.slots
+                 for curve in export_animation.action_slot_curves(action, slot)}
+        self.assertEqual(after, before)
+        self.assertFalse(existing.pose.bones['Weapon']['lockInfluenceWeights'])
+        self.assertTrue(export_animation.action_slot_curves(original_action, original_action.slots[0]))
+
     def test_base_skeleton_uses_numbered_arev_idle(self):
         root = Path(self.folder.name)
         paths = []

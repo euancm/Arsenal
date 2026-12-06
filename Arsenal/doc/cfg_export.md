@@ -5,6 +5,9 @@ Panel **4. Create Your Custom Weapon** configures the CFG files a weapon mod nee
 generation. Do not run an older script after a failed export; old CFG files can remain in the output folder.
 Before exporting animations, Export All preflights valid weapon/magazine/attachment SIDs, upgrade
 blocking/prerequisite/interchangeable references and inventory/upgrade image dimensions.
+It also verifies that each positively weighted main-weapon part owns faces under the
+static export's face-assignment rule. Overlapping weights or loose vertices must not
+produce CFG references to nonexistent FBXs; see [static mesh checks](exporting_animations.md#static-meshes).
 
 Files are written under the Output Folder, in `GameLite/ModGameData/<Mod>/`:
 
@@ -23,6 +26,14 @@ namespace. These patches must not be loaded as new prototypes under `ModGameData
 
 Custom upgrade trees additionally write `UpgradePrototypes/<ID>UpgradePrototypes.cfg` and
 `EffectPrototypes/<ID>UpgradeEffects.cfg`.
+
+For every template, the ZoneKit importer reads the installed base-game setup and creates
+a private copy of its inheritance chain, with the donor's static mesh list removed.
+Keeping the chain in the generated CFG lets ZoneKit resolve its parent references locally,
+while retaining donor settings without inheriting extra donor mesh entries. The exported
+general-setup CFG is an intermediate: do not copy it into a mod by hand, or run an older
+importer against it. Re-export each weapon and run a newly generated importer before
+packaging. First-person meshes still require in-game verification.
 
 ## Replacing a vanilla weapon
 
@@ -73,6 +84,10 @@ Switching **Replace Base Weapon** off and exporting/importing again writes an in
 placeholder over this project's replacement patch and updates existing-item attachment
 compatibility. Keep the English name unchanged for this transition; renaming a project
 leaves its old generated CFGs behind and requires manual cleanup before packaging.
+The importer skips old-mod named replacement/compatibility patch exports. If an
+already-installed old-mod replacement patch also targets the current vanilla weapon,
+import stops and identifies its exact path. Back up and archive that obsolete CFG
+outside the mod's `Content` folder before retrying; unrelated patches are not deleted.
 
 The replacement CFG graph, namespaces, upgrades, distribution and generated importer are
 regression-tested. The prepared Viper reaches gameplay, but missing upgrade choices and
@@ -99,13 +114,6 @@ fitting. Existing saves with installed upgrades need separate compatibility test
 - Handling and fire: tick the **Available Fire Modes** checkboxes for Semi-automatic, Burst and Automatic. At least one stays enabled; the last checked mode cannot be switched off. Under **Fire Mode Settings**, the dropdown shows only enabled modes. Select a mode and tick **Default fire mode** to make it the sole starting mode; the previous default is cleared automatically. The current default cannot be unchecked without choosing another, and disabling its available-mode checkbox selects an enabled replacement automatically. Burst Length appears when Burst is selected and is at least two shots. Fire interval, recoil and dispersion radius, aiming times and jam values are shared across modes, not separate per-mode settings. Export replaces the inherited `FireTypes` list, writes `DefaultFireType`, and uses `EFireType::Queue` / `FireQueueCount` for bursts. Existing blends without these settings keep their template's inherited modes until edited.
 - Ammo and magazines: max ammo, caliber, and a magazine list (name, full/empty mesh objects, capacity, preinstalled, cost, weight, reload multipliers). If the list is empty, magazines are detected from extra weapon meshes (names containing `full` / `empty`).
 - Attachments: existing game attachments or custom meshes, and either the unchanged template upgrade tree or an editable custom tree.
-
-**Enable Native Magazine Features** under **Ammo & Magazines** is experimental:
-its visible-round, ammo-check, inspect and emergency-reload switches record manifest
-intent only. They do not implement magazine counts, new inputs, notifies or HUD
-behaviour. Leave them off for the normal workflow. The working
-[PP inspect action](exporting_animations.md#pp-weapon-framework-inspect) is separate
-and does not require these switches.
 
 ## Attachment and upgrade editor
 
@@ -136,6 +144,9 @@ Custom upgrade trees enable the native technician section for each weapon part t
 including sections disabled by the donor (for example Viper's Handguard). The donor's
 section positions are retained. Individual node columns, branch positions, prerequisites
 and technician availability are not silently rearranged or unlocked.
+For custom upgrades, **Cannot be used with** exports exclusions in both directions,
+regardless of installation order, without changing the saved selections. An upgrade
+cannot require another upgrade that excludes it.
 
 The Viper gameplay report still has missing upgrade choices, first-person replacement
 overlap and a remaining handguard silhouette. Exported registrations/hide lists alone
@@ -219,7 +230,13 @@ has weapon image layers rather than a standalone icon. Its **Installation Cost**
 linked upgrade's technician price; its underlying item value remains in Advanced Editing.
 **Separate Attachment** creates
 a purchasable native attachment without cloning the tree. **Fitted by Default** creates
-a preinstalled part without a new upgrade. Structural PP framework families cannot be
+a preinstalled part without a new upgrade. Its **Gameplay Effects** and **Requirements**
+sections are hidden because it does not require installation; existing stored settings
+are retained if its mode is changed later. Old technician upgrades that install only
+fitted-by-default parts are excluded from export, including technician registrations,
+without deleting their saved settings. Relationships to those excluded installation
+nodes must be removed before export.
+Structural PP framework families cannot be
 separate items. Templates without technician upgrade donors cannot use the wizard's
 Technician Upgrade mode. Back/Cancel do not append parts or activate tree editing.
 
@@ -234,6 +251,12 @@ patch format. Export All preflight remains authoritative for bone mappings, comp
 and references. Generated definitions and Blender workflows are regression-tested; cooked
 installation, slot replacement and final game presentation still require gameplay testing.
 
+Native attachment requirements (for example Viper's holographic sight requiring its
+top rail) are retained with a custom upgrade tree. They reference the corresponding
+mod-owned upgrade, not the vanilla SID. When several custom nodes use the same donor,
+the original seeded node is preferred; otherwise an ambiguous or missing gate blocks
+export rather than silently permitting installation without its prerequisite.
+
 **Import Weapon** fills **Attachments & Upgrades** with the donor's compatible attachments.
 AR416's front/rear sights are one custom iron-sight item with two editable meshes. Other
 items, including scopes and grenade launchers, default to **Reference Existing**. Optional
@@ -242,7 +265,7 @@ These previews are rigid reference poses, not independently animated underbarrel
 Regenerate and run setup before a fresh import to export the expanded preview catalogue.
 
 To reuse the M203, enable **Advanced Editing**, **Add Manually**, choose **Grenade Launcher**,
-and in **Advanced** enable **Reference Existing**, enter
+and in **Basic Info** enable **Reference Existing**, enter
 `EN_GLaunch_1`, and choose `SocketOffset` for an AR416-based weapon. A preview mesh is optional.
 Export writes the weapon's compatible-attachment entry and a mod-owned CFG patch appending
 the custom weapon to that item's `FittingWeaponsSIDs`. It does not duplicate or save the
@@ -251,29 +274,56 @@ fitting-weapon entries are preserved. Other mods' referenced items must be insta
 Remove an entry to stop declaring that compatibility; re-export/import updates its CFG.
 Existing projects keep their current list rather than being silently repopulated.
 
+To reuse an existing sight on an attachment already configured in the project, select it
+under **Attachments**, open **Basic Info**, enable **Reference Existing**, and enter its
+exact **Existing Attachment SID**. For the `SM_rds01_en_colimscope_1` collimator, use
+`EN_ColimScope_1`. Keep the weapon's socket and the preview mesh for rendering aligned
+inventory and upgrade layers. The linked installation upgrade remains configured; verify
+its intended behaviour in game. Re-export and run the regenerated importer. Previously
+exported custom assets are not automatically deleted.
+
 For a custom item, disable **Reference Existing** and assign its separate, weighted mesh
-and socket. Native attachment types also need **Base Attachment SID**, the game item whose
-behaviour they inherit. Structural framework types choose their template automatically.
+and socket. Native attachment types other than **Grip** also need **Base Attachment SID**,
+the game item whose behaviour they inherit. **Grip** and structural framework types choose
+their template automatically.
 The **Type** menu includes every real base-game attachment type; custom magazines still use
 **Ammo & Magazines**, and animated underbarrel launchers/shotguns currently require
 **Reference Existing**. Custom iron sights have separate rear/primary and front mesh/socket
 fields. **Preinstalled** makes an item come fitted; its weapon-specific image layer remains
 visible in the composed inventory icon.
-For native types, **Base Attachment SID** determines inherited game behaviour, including
-attachment type and slot; changing **Type** alone does not convert the donor. A silencer must inherit a real
+For native types other than **Grip**, **Base Attachment SID** determines inherited game
+behaviour, including attachment type and slot; changing **Type** alone does not convert the
+donor. A silencer must inherit a real
 silencer donor (for example `EN_Silen_2` for the Viper), not a scope rail such as `TopRailViper`.
 Use the search button beside **Base Attachment SID** to choose a known donor matching
 **Type**. Export rejects a known donor of the wrong native attachment type. Its native
 slot and effects are inherited, not invented from the mesh's name or socket.
 **Allow External Behaviour SID** explicitly permits a donor outside the bundled catalogue;
 the supplying mod must exist and its behaviour cannot be verified by the add-on.
+For a vertical grip, select **Grip**, then assign
+the [native grip pose in Action Mapping](exporting_animations.md#native-vertical-grips).
+Arsenal automatically inherits `EN_Grip_1`; no base attachment selection is required or
+shown, even in Advanced Editing. Older saved donor selections are ignored for custom grips.
+**Reference Existing** still uses the explicitly referenced item's own behaviour.
+This also supports donors such as Viper whose original animation collection has no grip
+pose. A structural **Barrel** or **Handguard** type does not itself activate grip playback,
+even if its mesh includes a vertical grip; attachment behaviour is separate from mesh shape.
 Custom **Barrel**, **Handguard** and **Stock** parts automatically inherit `PPWF_Barrel`,
 `PPWF_Handguard` and `PPWF_Stock`, respectively, from
 `@PP_weapon_framework/ItemPrototypes.cfg`. Their manual donor controls are hidden.
 These are permanent, technician-installed parts (`bPermanent = true`), not foregrips or
 scope rails. Parts in the same framework family share a slot and replace one another.
-Arsenal adds missing first-person `attaching_by_sid` entries without inventing attach/detach
-animations or borrowing another part's montages; existing entries are preserved.
+Mark the factory Stock, Handguard and Barrel **Preinstalled**. Arsenal exports these
+custom structural defaults as hidden preinstalls (`bHiddenInInventory = true`), not
+separate inventory items. Keep their meshes separate from the main weapon body.
+Defaults and alternatives must use the same family for native slot replacement and
+default restoration. The hidden-preinstall flag does not disable their fitted image layers.
+For missing first-person `attaching_by_sid` entries, Arsenal copies the weapon's
+`EquipWeapon` montages into mod-owned install montages and adds an owned
+`FinishRequestedInstallAttach` notify at 0.03 seconds to the character clip.
+The pair is shared by the structural parts; detach clips remain empty. Complete existing
+entries are preserved; empty entries from older importers are repaired. A partially
+authored pair fails explicitly rather than being overwritten.
 **Internal** remains a visual classification with an explicitly chosen donor: there is no
 verified generic PP internal-parts template. Pistol-grip/canted-sight families, PP optical/PiP
 integration remain future work. [Inspect montage integration](exporting_animations.md#pp-weapon-framework-inspect)
@@ -324,15 +374,33 @@ declare a PP dependency just because their visual Type is Stock, Barrel or Handg
 Generated inheritance, dependency handling and native binding readback are checked;
 framework slot replacement and actual first-person/world visibility still need gameplay acceptance.
 
+The supplied SA58 example and mesh-swapping guide use permanent structural defaults
+and replacements, matching the framework families above. They also require hidden
+preinstalled defaults and real first-person install clips; Arsenal now writes those contracts.
+Regenerate the CFGs and import script with **Export All**, then run the new script in
+ZoneKit before packaging. An old script still contains the old empty-entry implementation.
+Test a fresh weapon as well as install, swap, remove, re-equip and drop states; changing
+generated data does not establish that an older weapon's saved upgrade state is repaired.
+
+The AREV default muzzle remains a useful native comparison:
+`GunArev_DefaultMuz` inherits zero weight, `bPermanent = false` and reverse
+`HideOnAttachPrototypeIDInstalled` relationships from `DefaultMuzzleTemplate`; its preinstalled
+entry also has `bHiddenInInventory = true`. The working SA58 confirms that structural
+parts need not become non-permanent. Arsenal preserves their permanence, attachment types,
+sockets and the existing world assembly; no speculative inherited-static-mesh padding is added.
+
 ### Preparing a release package
 
 After a fresh **Export All**, run the new importer in ZoneKit. A successful import creates
 `<ZoneKit>/Stalker2/Mods/<Mod>/Arsenal/prepare_release.py`, a self-contained Python script.
 No `.cmd` launcher, separate Python installation or manual dependency editing is needed.
+If the mod descriptor contains a PP Weapon Framework dependency, the completion dialog
+warns against distributing the original package and shows the exact Python-bar command,
+even if the dependency was added for another weapon in the same mod.
 
 1. Use ZoneKit's normal **Package Mod** and wait for it to finish successfully.
 2. In ZoneKit's **Python bar**, enter `py "<full path to Arsenal/prepare_release.py>"`.
-   The importer prints the exact command in the Output Log. Alternatively, open the same
+   The importer also prints the exact command in the Output Log. Alternatively, open the same
    generated script in Blender's **Text Editor** and choose **Run Script** (`Alt+P`).
 3. Use the files in the newly opened, timestamped **Arsenal/Releases** folder for installation
    or distribution, **not** the original editor-mode package. Replace the old installed
@@ -354,6 +422,8 @@ paths, signed packages, a missing descriptor, native-tool errors or verification
 Details are in `Arsenal/prepare_release.log`. Failed work is not promoted to a release folder.
 Only unsigned native Windows output under the project's `Mods` layout is supported.
 Native asset bytes are preserved; this does not verify gameplay or fix unrelated crashes.
+Preparation is not run automatically during import: the new package must finish first,
+otherwise the staging folder may still contain an older package.
 
 **Prepare Release does not upload or install the mod.** ZoneKit's original package/upload
 buttons are unchanged; an uploader reading the original staging folder will still read the
@@ -368,8 +438,16 @@ The installed attachment is added to each old part's native
 `StandardBarrel` and `StandardHandguard`. Referenced/shared items cannot be rewritten as
 hide targets: make a mod-owned custom copy first. Advanced static-part names retain the
 legacy `HideStaticMeshParts` route, but must name an actual exported part.
-These are exported relationships, not a guarantee of correct component hiding for
-every donor; the Viper replacement report remains open.
+Same-family replacements use the native slot swap. Cross-family relationships, such as a
+**Grip** Short Barrel or **Silencer** SD Barrel hiding a **Barrel** and **Handguard**,
+remain 3D hide rules, not a multi-slot swap: their behaviours are preserved. Native hide
+lists do not remove the old part's inventory/upgrade image layer. Do not expect this route
+to solve cross-family inventory layering, or change the part to Barrel if it still needs
+grip/silencer behaviour. The latest Viper retest still shows the Short Barrel and Standard
+Barrel together in inventory and upgrade images; that image-layer issue is not yet fixed.
+The list belongs to the part being hidden and names the installed replacements, not
+itself. For example, Standard Stock's list names Solid Stock, Folding Stock and Buttcap.
+Adding the same already-exported list again is not a verified remedy.
 Price, weight, text and standalone image controls apply only to custom items. Referenced
 items still have **Inventory image** and **Upgrade image** layers, because they show the item
 on this weapon. The inventory layer is written as `WeaponSpecificIcon`; see
@@ -396,7 +474,9 @@ Blank languages remain unmodified on an existing mod text asset. Do not give dis
 same text override unless their entered translations agree.
 
 **Preinstalled magazines do not need localisation.** Their name/description controls are hidden
-and their text and text-key override are omitted from exports. Previously entered translations
+and their text and text-key override are omitted from exports. Owned and referenced preinstalled
+magazines are exported as hidden in inventory, matching the game's default magazines.
+Previously entered translations
 stay in the blend in case you later make the magazine purchasable; existing ZoneKit entries are
 not deleted.
 
@@ -457,19 +537,19 @@ does not create another item SID.
 
 Set **Socket** to this weapon's game magazine bone/socket (usually `jnt_magazine`,
 but template names vary). **Preinstalled** and the two reload multipliers remain
-weapon-specific. Mesh selectors, capacity, cost/weight, text and image controls normally
-are hidden because the owning item supplies those. Their previous values remain
-stored if the checkbox is later cleared, but are not used to define the reference.
+weapon-specific. Capacity, cost/weight and text controls are hidden because the owning
+item supplies those. Their previous values remain stored if the checkbox is later cleared,
+but are not used to define the reference.
 
 Export writes the existing SID into compatible attachments, reload settings and,
 if selected, preinstalled attachments. The generated import manifest also uses
 it for AnimCollection reload/attach maps and montage attachment notifies. No new
 magazine item, mesh prototypes or localisation are generated for the
 referenced entry. No weapon-specific geometry override is added.
-Optionally enable **Weapon-specific Image Layers** to select a **Preview Full Mesh** and
-render aligned inventory/upgrade overlays for this weapon. Those PNGs and compatibility
+Select a **Preview Full Mesh** to render aligned inventory/upgrade overlays for this weapon,
+or select existing images. Export All requires both layers. Those PNGs and compatibility
 icon references are mod-owned; the referenced magazine's meshes, behaviour, text and
-standalone icon remain unchanged. Without this opt-in, saved image assignments stay unused.
+standalone icon remain unchanged. Previously saved image assignments are used automatically.
 
 On the **owning weapon**, leave **Reference Existing Magazine** unchecked and enter
 the other weapons' item SIDs in **Extra Weapon SIDs**, separated by commas (for
@@ -632,6 +712,22 @@ corresponding collapsed section; they are not all displayed at once:
 - **Prerequisite Upgrade IDs**, **Mutually Exclusive Upgrade IDs** and **Interchangeable Upgrade IDs**
   are remapped to this weapon's mod-owned upgrade SIDs on export. Invalid IDs, self-references,
   duplicate references and prerequisite cycles block export instead of generating a broken tree.
+  **Requirements > Shares installation slot with** is available without Advanced Editing.
+  Use it for alternatives such as Folding Stock, Buttcap and Solid Stock when installing
+  one should replace another. Links are exported reciprocally without editing the saved
+  selections. **Blocks upgrades** is a hard installed-upgrade restriction, not a part-swap
+  relationship; detaching the visible attachment does not establish that its upgrade was
+  removed. Do not select the same pair under both blocking and shared-slot settings:
+  export rejects that contradiction. Changing these settings still needs in-game swap
+  and removal/restoration testing, particularly on weapons already upgraded in a save.
+  Blocking links are also reciprocal on export: to remove a hard block, clear the
+  relationship on both upgrade nodes, including any manually entered donor references.
+  For example, a laser requiring Railed Handguard can still be unavailable on a previously
+  upgraded Viper if Short Barrel is explicitly blocked. The fresh-weapon Railed Handguard
+  control permits the laser; the older weapon's exact retained state remains unverified.
+  Keep prerequisite and hard-block restrictions distinct. Removing a hard block does not
+  add automatic laser removal when its required handguard is replaced; test both installation
+  orders and removal on fresh and previously upgraded weapons after exporting/importing.
 - **Required Item SIDs**, **Required Skills** and **Keep Base Global-variable Restrictions** control
   access. The latter retains the donor's blueprint/quest variable restrictions unless unchecked.
   Clearing it does not clear the separately editable item or skill requirements.
@@ -648,7 +744,10 @@ corresponding collapsed section; they are not all displayed at once:
   `_description`, and are imported automatically into the mod's localisation text asset.
 - **Select Image** packs a custom module illustration at its original dimensions and exports a
   mod-owned UI texture. **X** restores the donor illustration. This is separate from the large
-  weapon/component **Upgrade image** preview.
+  weapon/component **Upgrade image** preview. **Open Preview** opens the selected image in a
+  separate Blender Image Editor for full-resolution inspection. Its **Image** menu provides
+  native saving/copying and external editing; use **Select Image** to bring edits
+  back. See [Inventory images](inventory_images.md#render-previews) for editor setup.
 - **Gameplay Effects** groups effects by the stat they change. Choose **Damage**, **Recoil**, etc.
   once rather than searching through every 10/15/20-percent game preset. The Effect menu tooltip
   and the text below it explain each type. Editing a numerical value enables its override.

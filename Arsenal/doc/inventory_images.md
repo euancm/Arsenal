@@ -1,21 +1,42 @@
 # Inventory and upgrade images
 
-Weapon import automatically creates a separate **Scene_ArsenalInventory** render scene. Clicking **Render** creates it for an existing project or recreates it if it has been deleted. No manual scene setup or camera selection is required. A scene with the same name is not overwritten; Blender adds a numeric suffix if necessary.
+Weapon import automatically creates **Scene_ArsenalInventory** for inventory/standalone
+images and **Scene_ArsenalUpgrade** for upgrade images. Each has independent geometry,
+lights, world and compositor so the opposite viewing directions can be lit separately.
+Clicking **Render** creates missing studios for an existing project. No manual scene
+setup or camera selection is required. Existing names are not overwritten; Blender adds
+a numeric suffix if necessary.
 
 The bundled template contains three artist-authored cameras, four sun lamps, sky world and compositor. It contains no weapon, player model, game textures or project scripts. Its compositor uses **ViewLayer_ArsenalInventory**. Camera transforms and settings, including the authored **Clip Start = 1.0**, lighting, colour management and compositor settings are retained; transparent film and PNG RGBA output are enabled for component images.
 
 ## Render previews
 
+Inventory and upgrade image cards use the original compact side-by-side layout, with
+standalone item images below when applicable. Each card has **Open Preview**; saving and
+external editing use the Image Editor's native **Image** menu instead of duplicate buttons.
+The thumbnail area uses half the original height to conserve vertical space; the
+inline image is smaller too. Native thumbnail widgets retain square display space;
+transparent alignment margins are not cropped to fill it. **Open Preview** opens the selected
+full-resolution packed image in a separate Blender **Image Editor** window, initially fitted
+to its canvas with colour and alpha displayed. Use the editor's zoom/pan controls to inspect
+it, and **Home** to fit it again. Opening the preview does not replace your working editor,
+save your project, write a PNG or change the packed image. Close the preview window when done.
+No rerender is needed.
+
+Transparent margins **inside** a component image remain: those pixels align its layer with
+the other weapon parts. The Image Editor preserves the image's aspect ratio and displays
+transparency normally; it does not tile the image or composite it over the weapon viewport.
+The experimental inline texture-preview approach was withdrawn.
+
 - **Weapon** has **Inventory image** and **Upgrade image** previews.
   Rendering either weapon image also creates any missing preinstalled magazine and
   attachment layers for that image family. Existing component artwork is kept.
-  A referenced default magazine is automatically opted into weapon-specific layers,
-  including when its saved images already exist.
+  Existing images are retained, including for referenced magazines.
 - Select a magazine under **Ammo & Magazines** for its corresponding component-layer previews.
-- **Reference Existing Magazine** normally hides image controls and skips saved
-  selections. Optionally enable **Weapon-specific Image Layers**, select its **Preview Full
-  Mesh**, and render inventory/upgrade overlays aligned to this weapon. This does not copy
-  the magazine's meshes or replace its owning item's standalone icon.
+- **Reference Existing Magazine** requires inventory and upgrade layers aligned to this
+  weapon. Select its **Preview Full Mesh** and render them, or select existing images.
+  Export All blocks until both are present. This does not copy the magazine's meshes or
+  replace its owning item's standalone icon. Existing saved layers are used automatically.
 - A magazine without **Preinstalled** also has a **Standalone inventory image** preview.
 - Custom attachments under **Attachments & Upgrades > Attachments > Visual Setup > Images**
   have component-layer and standalone previews too. **Technician-installed Only** entries have
@@ -39,8 +60,18 @@ The bundled template contains three artist-authored cameras, four sun lamps, sky
   Stock attachment standalone icons continue to come from the game.
 - **Render** replaces that preview; **X** clears it. Rendered images and thumbnails are packed into the blend. Save the blend normally to retain them; rendering does not save your project.
 - **Select Image** uses an existing image from your computer instead of rendering. It creates an independent RGBA copy, resizes it to this preview's canvas size and packs it with a thumbnail. The original file and other Blender image users are not changed. Selected images use the same export and CFG references as rendered images. A failed selection keeps the previous preview.
+- In **Open Preview**, use **Image > Save a Copy...** to export the full-resolution image
+  while retaining the packed original's path. Choose **PNG** and **RGBA** to preserve
+  transparency. Save copies outside the add-on checkout.
+- **Image > Edit Externally** uses the application configured in **Preferences > File
+  Paths > Applications > Image Editor**. For a packed/generated render without a file
+  path, use **Image > Save As...** first to give it a disk path; unlike **Save a Copy**,
+  this changes the image's path. Alternatively, save a copy and open that PNG directly in
+  Photoshop or another application. Bring external edits back through **Select Image**
+  on the same preview; Arsenal does not automatically reload them. The same workflow
+  applies to custom technician upgrade illustrations.
 
-The weapon images contain the body without magazines or optional accessory meshes. Magazine layer images contain the selected full magazine, with the weapon body rendered as a **holdout**: portions behind the weapon become transparent instead of showing through it. Custom accessory layers also use the preinstalled full magazine as a holdout. This only changes temporary snapshot material slots, not the weapon's materials. Standalone images omit the holdouts so the complete attachment is visible. Empty magazines, ammunition, character meshes and control shapes are not rendered.
+The weapon images contain the body without magazines or optional accessory meshes. Magazine layer images contain the selected full magazine, with the weapon body rendered as a **holdout**: portions behind the weapon become transparent instead of showing through it. Custom accessory layers also use the preinstalled full magazine as a holdout. Coexisting preinstalled attachments occlude component layers too, so a barrel and handguard follow actual camera-space depth rather than an arbitrary layer order. Parts replaced by the selected attachment or its active installation upgrade, and defaults of the same attachment type, are excluded from its holdouts. This only changes temporary snapshot material slots, not the weapon's materials. Standalone images omit the holdouts so the complete attachment is visible. Empty magazines, ammunition, character meshes and control shapes are not rendered.
 
 **Preinstalled parts are separate layers too.** Generated preinstalled entries no longer
 mark these layers hidden in inventory, and the render-scene assembly shows the preinstalled
@@ -50,9 +81,15 @@ default layers, render each replacement, then configure the native part-hiding r
 under **Replaces / Hides**. Existing default layers are not refreshed by rendering the body;
 render those separately after changing their geometry or camera framing. **Render All
 Attachment Images** refreshes attachment layers, but not magazines. Export All reuses
-the saved images and does not render them. The Viper test still reports first-person
-replacement overlap and a handguard silhouette remaining in the technician image; those
-runtime issues are not accepted as fixed merely because the hide lists export.
+the saved images and does not render them. After updating the holdout behaviour, refresh
+both attachment image families with **Render All Attachment Images**, and re-render magazine
+layers too; rendering the body alone preserves existing component artwork.
+These are static 2D layers, not a runtime depth buffer: changed replacement silhouettes can
+still need artwork review where a formerly occluding part is absent.
+The latest Viper test reports default-part overlap and retained handguard layers after
+cross-type replacements, plus first-person 3D overlap. The holdout fix addresses render
+occlusion, not whether the game removes an installed part's icon or first-person mesh.
+Correct images do not establish correct 3D part hiding.
 
 Weapon and component **Inventory image** canvases use the size of the bundled template for
 the weapon type:
@@ -79,10 +116,16 @@ the affected images (in particular magazine and attachment standalone images, wh
 
 ## Adjust the setup
 
-The default setup is automatic. To make adjustments, select **Scene_ArsenalInventory** with Blender's normal scene selector and edit its cameras, lighting, world and compositor with Blender's normal tools. Use the same selector to return to your weapon scene.
+The default setup is automatic and its studio lighting is initialized once, on first
+weapon import. New lights are oriented relative to each studio's viewing camera, not the
+weapon's rest orientation. Later renders and geometry refreshes preserve your lighting,
+world and compositor edits. Select **Scene_ArsenalInventory** or **Scene_ArsenalUpgrade**
+with Blender's normal scene selector to edit that studio. Use the same selector to return
+to your weapon scene.
 
 - **Camera_ArsenalInventory_Standard** is shared unchanged by the weapon body and every attachment **Inventory image** layer.
-- **Camera_ArsenalInventory_Upgrade** is shared unchanged by all large **Upgrade image** layers.
+- **Camera_ArsenalInventory_Upgrade** in **Scene_ArsenalUpgrade** is shared unchanged
+  by all large **Upgrade image** layers.
 - **Camera_ArsenalInventory_MagazineStandalone** renders every **Standalone inventory image**,
   for magazines and all custom attachments. Before each standalone render it is moved (and,
   for an orthographic camera, scaled) so that the item is centred and fills most of the canvas.
@@ -100,13 +143,24 @@ The Standard and Upgrade cameras are not reframed automatically. New scenes reta
 
 The add-on assigns the three cameras internally; there are no camera-selection inputs. Existing A/B preview scenes migrate on their next render: the new named cameras are loaded from the clean template unless already present in that scene. Existing cameras with these new names keep their edits. Former camera objects, lighting and compositor edits are left untouched. The new assignments replace the A/B assignments; re-render old previews to use the updated cameras. Subsequent renders preserve camera edits.
 
+Existing single-studio projects keep their inventory studio and all its lighting edits.
+The new upgrade studio copies the previous Upgrade camera's settings/framing, but starts
+with independent default lighting. The old studio's unused Upgrade camera remains saved.
+For new default inventory lighting in an existing project, remove only that project's
+inventory render scene with Blender's scene selector, then render again to recreate it.
+Do not delete the weapon source scene. Re-render all layers in a family after lighting
+or camera changes; existing packed images are not automatically replaced.
+
 Every render automatically refreshes independent mesh copies from the edited weapon,
 without changing your animation, rig pose, frame, visibility or production render settings.
-By default these are rest-pose snapshots, so importing a weapon does not require retargeting
-first. After retargeting, optionally enable **Weapon > Render Geometry from Idle** when
-magazines or parts have an offset rest pose. All layers then use the first idle frame with
-the weapon root fixed, matching world-model assembly; the production rest pose is unchanged.
-Re-render every layer after changing this option. Materials remain shared so material edits
+All rendered layers always use the first retargeted idle frame with the weapon root fixed,
+matching world-model assembly; the production rest pose is unchanged.
+**Render Geometry from Idle** is no longer a checkbox, and an old saved unchecked value
+does not disable idle rendering. Import can create an initial rest preview before an
+authored idle is available. Retargeting refreshes both studios to idle; creating a studio
+after idle exists also uses idle immediately. Actual image rendering requires a valid
+retargeted idle action.
+Materials remain shared so material edits
 are reflected in the previews. Geometry refresh does not reset cameras, lights or compositor edits.
 
 Inventory and upgrade layers must stay aligned. To change their framing, move the Standard or Upgrade camera, never for a single layer, and re-render every image in that family. Custom iron sights frame front and rear sights together in their standalone image, so the two parts can end up at opposite edges.
@@ -138,8 +192,9 @@ exporting it. Re-render all layers after camera edits, regenerate the import scr
 Large upgrade layers are exported and imported as UI textures too, using the game's paired
 texture naming: `T_inv_w_<WeaponID>_<component>` for inventory and the same name with `_upgrade`
 appended for the large layer. Standalone icons use `T_inv_icon_<WeaponID>_<component>`.
-Inventory/upgrade composition has been confirmed in earlier weapon tests, but Viper's
-default/replacement layers and wider donor canvases still need separate acceptance.
+Inventory/upgrade composition has been confirmed in earlier weapon tests and the latest
+Viper report, including its default/replacement layers. New lighting and the separated
+studios still need artist/gameplay review after re-rendering.
 These layers are not the small
 `UpgradePrototypes.Image` module illustrations. The importer does not edit a shared upgrade-screen
 widget or the shared `DT_UpgradesSettings` asset.

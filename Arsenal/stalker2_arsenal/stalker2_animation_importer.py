@@ -42,6 +42,10 @@ STAND_IN_SUFFIX = "idle"
 
 
 def _pair_key(suffix):
+    key = re.sub(r"[_-]+", "_", suffix.strip()).casefold()
+    melee = re.search(r"(?<![a-z0-9])melee_?action_?(\d+)$", key)
+    if melee:
+        return key[:melee.start()] + f"melee_action_{int(melee[1]):02d}"
     key = re.sub(r"(?:[_-])?\d+$", "", suffix.strip()).casefold()
     key = re.sub(r"[_-]+", "_", key)
     return "aim_to_idle" if key == "idle_aim_to_idle" else key
@@ -77,6 +81,8 @@ def pair_record(pair):
 
 def _variant_key(key):
     # sight_holographic_attach_BuckGrenLaunch2 (character) pairs with ..._BuckGrenLaunch (weapon).
+    if re.fullmatch(r"melee_action_\d+", key):
+        return key
     return re.sub(r"[_-]?\d+$", "", key)
 
 ACTION_MARKER = "stalker2_animation_importer"
@@ -521,6 +527,30 @@ def _animated_bones(action, source_armature, master):
     return names & shared if names else shared
 
 
+def _remove_weight_lock_metadata(objects, actions):
+    """Discard Maya's skin-weight editing flag only on newly imported data."""
+    paths = set()
+    for obj in objects:
+        owners = [obj]
+        if obj.data is not None:
+            owners.append(obj.data)
+        if obj.type == "ARMATURE":
+            owners.extend(obj.data.bones)
+            owners.extend(obj.pose.bones)
+        for owner in owners:
+            prefix = "" if isinstance(owner, bpy.types.ID) else owner.path_from_id()
+            paths.add(prefix + '["lockInfluenceWeights"]')
+            if "lockInfluenceWeights" in owner:
+                del owner["lockInfluenceWeights"]
+    for action in actions:
+        for layer in action.layers:
+            for strip in layer.strips:
+                for bag in strip.channelbags:
+                    for curve in list(bag.fcurves):
+                        if curve.data_path in paths:
+                            bag.fcurves.remove(curve)
+
+
 def _fbx_import(filepath):
     """Import an FBX at the add-on's scale; returns the new objects and actions."""
     existing_objects = {obj.as_pointer() for obj in bpy.data.objects}
@@ -534,6 +564,9 @@ def _fbx_import(filepath):
             global_scale=100.0,
             use_custom_normals=False,
         )
+        objects = [obj for obj in bpy.data.objects if obj.as_pointer() not in existing_objects]
+        actions = [action for action in bpy.data.actions if action.as_pointer() not in existing_actions]
+        _remove_weight_lock_metadata(objects, actions)
     except Exception:
         objects = [obj for obj in bpy.data.objects if obj.as_pointer() not in existing_objects]
         actions = [action for action in bpy.data.actions if action.as_pointer() not in existing_actions]
@@ -541,8 +574,6 @@ def _fbx_import(filepath):
         raise
     finally:
         units.scale_length = saved_scale
-    objects = [obj for obj in bpy.data.objects if obj.as_pointer() not in existing_objects]
-    actions = [action for action in bpy.data.actions if action.as_pointer() not in existing_actions]
     return objects, actions
 
 
@@ -558,7 +589,7 @@ def _import_fbx(filepath):
     return objects, actions, armatures[0], armatures[0].animation_data.action
 
 
-def _put_action_on_nla(armature, action):
+def _put_action_on_nla(armature, action, frame_scale=1.0):
     animation_data = armature.animation_data_create()
     animation_data.action = None
     animation_data.use_nla = True
@@ -567,9 +598,10 @@ def _put_action_on_nla(armature, action):
     strip = track.strips.new(action.name, 1, action)
     strip.action_frame_start = action.frame_range[0]
     strip.action_frame_end = action.frame_range[1]
+    strip.scale = frame_scale
     strip.blend_type = "REPLACE"
     strip.extrapolation = "HOLD_FORWARD"
-    return max(1, math.ceil(1 + action.frame_range[1] - action.frame_range[0]))
+    return max(1, math.ceil(1 + (action.frame_range[1] - action.frame_range[0]) * frame_scale))
 
 
 def _remove_imported(objects, actions):
@@ -757,9 +789,13 @@ def _import_pair_visible(context, master, pair):
 
     try:
         player_objects, player_actions, player_rig, player_action = _import_fbx(player_path)
+        player_rate = (context.scene.render.fps, context.scene.render.fps_base)
         weapon_objects, weapon_actions, weapon_rig, weapon_action = _import_fbx(weapon_path)
-        player_end = _put_action_on_nla(player_rig, player_action)
-        weapon_end = _put_action_on_nla(weapon_rig, weapon_action)
+        weapon_rate = (context.scene.render.fps, context.scene.render.fps_base)
+        rate = player_rate if stand_in_half(pair) == "weapon" else weapon_rate
+        context.scene.render.fps, context.scene.render.fps_base = rate
+        player_end = _put_action_on_nla(player_rig, player_action, rate[0] / player_rate[0])
+        weapon_end = _put_action_on_nla(weapon_rig, weapon_action, rate[0] / weapon_rate[0])
         constraints = _copy_bone_transforms(
             master,
             ((player_rig, player_action), (weapon_rig, weapon_action)),
@@ -1002,7 +1038,7 @@ class STALKER2_OT_import_weapon(bpy.types.Operator):
             step(current, bpy.ops.object.arsenal_convert_to_rigify_by_mapping)
             current = "Sync inventory render geometry"
             from . import inventory_images
-            inventory_images.sync_geometry(context, context.scene)
+            inventory_images.sync_geometry(context, context.scene, initial=True)
         except Exception as error:
             return fail(current, error)
 

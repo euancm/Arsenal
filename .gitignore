@@ -1,6 +1,9 @@
 *.blend[1-9]*
 __pycache__/
 *.py[cod]
+arsenal_animation_cache.json
+arsenal_export_cache.json
+import_cache.json
 *.zip
 
 # Local extracted game assets and imported Blender test scenes
@@ -23,3 +26,11 @@ L115A3/*
 *.pak
 *.utoc
 *.ucas
+*.uptnl
+*.t3d
+*.T3D
+*.bin_patch*
+
+# Local reference collections are archived outside the repository
+/Inventory images for reference/
+/SA58 ItemPrototypes Example.cfg

@@ -1,5 +1,7 @@
 """Offline audit of a generated weapon mod: dangling references and leftover template references.
 
+Checks serialized package imports, not CFG references, material appearance or runtime playback.
+
     python audit_mod.py <ModFolder> [template-token]
 
 Example: python audit_mod.py X:\\...\\Mods\\JellyfishMod udp

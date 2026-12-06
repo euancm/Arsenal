@@ -174,7 +174,7 @@ def validate_wizard(cfg, step):
         if kind == 'iron_sight' and (wizard.front_object is None or
                                      not refs.SAFE_ID.fullmatch(wizard.front_socket.strip())):
             raise RuntimeError('Iron sights need a front mesh and front socket too.')
-        if kind not in refs.FRAMEWORK_TEMPLATES:
+        if kind not in refs.AUTOMATIC_TEMPLATES:
             donor = wizard.template_sid.strip() or default_donor(cfg, kind)
             if not donor:
                 raise RuntimeError('This category needs a behaviour donor. Enable Advanced Editing to choose one.')
@@ -210,7 +210,8 @@ def finish_wizard(cfg):
         item.kind = wizard_kind(wizard)
         if wizard.installation != 'DEFAULT':
             item.text_name, item.text_description = wizard.display_name.strip(), wizard.description
-        item.template_sid = wizard.template_sid.strip() or default_donor(cfg, item.kind)
+        item.template_sid = (refs.AUTOMATIC_TEMPLATES.get(item.kind)
+                             or wizard.template_sid.strip() or default_donor(cfg, item.kind))
         item.mesh_object, item.socket = wizard.mesh_object, wizard.socket.strip()
         item.front_object, item.front_socket = wizard.front_object, wizard.front_socket.strip()
         item.preinstalled = wizard.installation == 'DEFAULT'
@@ -430,7 +431,7 @@ def draw_wizard(layout, context):
         if wizard_kind(wizard) == 'iron_sight':
             layout.prop(wizard, 'front_object')
             layout.prop(wizard, 'front_socket')
-        if cfg.advanced_editing:
+        if cfg.advanced_editing and wizard_kind(wizard) not in refs.AUTOMATIC_TEMPLATES:
             layout.prop(wizard, 'template_sid', text='Behaviour Donor (optional)')
             layout.prop(wizard, 'allow_external')
     elif step == 2:
@@ -457,9 +458,13 @@ def draw_wizard(layout, context):
 
 
 def draw_mesh(layout, context, item):
-    layout.prop(item, 'mesh_object', text='Mesh')
+    existing = getattr(item, 'use_existing', False)
+    layout.prop(item, 'mesh_object', text='Preview Mesh' if existing else 'Mesh')
     layout.prop(item, 'socket')
-    layout.label(text='Mesh must be weighted to a mapped weapon bone.', icon='INFO')
+    if existing:
+        layout.label(text='Preview only; the existing item supplies its game mesh.', icon='INFO')
+    else:
+        layout.label(text='Mesh must be weighted to a mapped weapon bone.', icon='INFO')
 
 
 def socket_search(self, context, edit_text):
@@ -490,7 +495,8 @@ def draw_related(layout, cfg, item):
 
 def draw_requirements(layout, cfg, item, index):
     from .weapon_cfg import draw_references
-    for field, label in (('required', 'Requires'), ('blocking', 'Cannot be used with'),
+    for field, label in (('required', 'Requires'), ('blocking', 'Blocks upgrades'),
+                         ('interchangeable', 'Shares installation slot with'),
                          ('attachments', 'Installs')):
         draw_references(layout, cfg, item, field, label, upgrade_index=index)
 
@@ -512,9 +518,10 @@ def draw_tree(layout, cfg, *, include_attachments=True):
             layout.label(text=f'Column {column + 1}: {names}')
 
 
-def draw_upgrade_image(layout, item, index):
+def draw_upgrade_image(layout, context, item, index):
+    from . import inventory_images
     if item.image:
-        layout.template_icon(icon_value=item.image.preview_ensure().icon_id, scale=6)
+        inventory_images.draw_image_preview(layout, context, item.image, family='upgrade', upgrade_index=index)
     select = layout.operator('arsenal.inventory_image_file', text='Select Upgrade Image', icon='FILE_FOLDER')
     select.upgrade_index, select.attachment_index, select.magazine_index = index, -1, -1
     select.family, select.stock_attachment = 'upgrade', 'NONE'
@@ -523,12 +530,10 @@ def draw_upgrade_image(layout, item, index):
 
 
 def draw_upgrade_advanced(layout, cfg, item, index):
-    from .weapon_cfg import draw_references
     layout.label(text='Based on: ' + item.template_sid)
     for prop in ('name', 'has_mesh', 'separate_item', 'modification', 'hidden_without_item',
                  'required_items', 'skills', 'keep_restrictions', 'connection_lines', 'allow_external'):
         layout.prop(item, prop)
-    draw_references(layout, cfg, item, 'interchangeable', 'Shares installation slot with', upgrade_index=index)
 
 
 def draw_upgrade(layout, context):
@@ -565,7 +570,7 @@ def draw_upgrade(layout, context):
     visual = section(layout, cfg, 'visual', 'Visual Setup & Images')
     if visual is not None:
         draw_references(visual, cfg, item, 'replace_default_mesh', 'Replaces', upgrade_index=index)
-        draw_upgrade_image(visual, item, index)
+        draw_upgrade_image(visual, context, item, index)
     gameplay = section(layout, cfg, 'gameplay', 'Gameplay Effects')
     if gameplay is not None:
         draw_effects(gameplay, context, item, index)
@@ -605,6 +610,9 @@ def draw_attachment(layout, context):
         if needs_text:
             draw_localization(basic, item, attachment_index=index, advanced=False)
         basic.prop(item, 'kind', text='Category')
+        basic.prop(item, 'use_existing')
+        if item.use_existing:
+            basic.prop(item, 'existing_sid')
         basic.prop(item, 'preinstalled', text='Fitted by Default')
         if not item.use_existing:
             if not item.technician_only:
@@ -631,10 +639,10 @@ def draw_attachment(layout, context):
             images.operator('arsenal.inventory_render_attachments', icon='RENDER_STILL')
             if selected:
                 images.label(text='Technician Upgrade Illustration')
-                draw_upgrade_image(images, selected[1], selected[0])
+                draw_upgrade_image(images, context, selected[1], selected[0])
         if item.kind == 'scope' and not item.use_existing:
             visual.template_ID(item, 'reticle_image', open='image.open')
-    gameplay = section(layout, cfg, 'gameplay', 'Gameplay Effects')
+    gameplay = section(layout, cfg, 'gameplay', 'Gameplay Effects') if not item.preinstalled else None
     if gameplay is not None:
         linked = draw_related(gameplay, cfg, item)
         if linked:
@@ -647,7 +655,7 @@ def draw_attachment(layout, context):
                     button.action, button.index = 'SILENCER', linked[0]
                 else:
                     gameplay.label(text='Choose a Silencer attachment under Installs.')
-    requirements = section(layout, cfg, 'requirements', 'Requirements')
+    requirements = section(layout, cfg, 'requirements', 'Requirements') if not item.preinstalled else None
     if requirements is not None:
         linked = draw_related(requirements, cfg, item)
         if linked:
@@ -664,12 +672,9 @@ def draw_attachment(layout, context):
             advanced.prop(item, 'name')
             if item.technician_only:
                 advanced.prop(item, 'cost', text='Item Value')
-            advanced.prop(item, 'use_existing')
-            if item.use_existing:
-                advanced.prop(item, 'existing_sid')
-            elif item.kind in refs.FRAMEWORK_TEMPLATES:
-                advanced.label(text='Automatic template: ' + refs.FRAMEWORK_TEMPLATES[item.kind])
-            else:
+            if not item.use_existing and item.kind in refs.AUTOMATIC_TEMPLATES:
+                advanced.label(text='Automatic template: ' + refs.AUTOMATIC_TEMPLATES[item.kind])
+            elif not item.use_existing:
                 row = advanced.row(align=True)
                 row.prop(item, 'template_sid')
                 row.operator('object.arsenal_cfg_donor', text='', icon='VIEWZOOM').attachment_index = index
@@ -682,7 +687,7 @@ def draw_attachment(layout, context):
                 from .export_animation import weapon_name
                 sid = f'Gun{weapon_name(context.scene)}_Attach{item.name}'
             draw_item_sid(advanced, 'Attachment SID', sid)
-            if item.kind == 'scope':
+            if item.kind == 'scope' and not item.use_existing:
                 advanced.prop(item, 'reticle_custom_colours')
                 if item.reticle_custom_colours:
                     for prop in ('reticle_colour', 'reticle_colour_intensity', 'reticle_glow_colour',

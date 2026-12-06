@@ -1,7 +1,9 @@
 """Run with Python: completion reporting without opening Blender or ZoneKit."""
 import importlib.util
+import json
 from pathlib import Path
 import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -175,6 +177,53 @@ class ZoneKitNotificationTests(unittest.TestCase):
         with patch.object(importer, 'unreal', unreal), patch.object(importer, '_main'):
             importer.main(['--dry-run'])
         unreal.EditorDialog.show_message.assert_not_called()
+
+    def test_framework_handoff_includes_exact_command_and_packaging_order(self):
+        unreal = self.unreal()
+        command = r'X:\ZoneKit\Mods\My Mod\Arsenal\prepare_release.py'
+        with patch.object(importer, 'unreal', unreal), patch.object(
+                importer, '_main', return_value=(True, command)):
+            importer.main([])
+        call = unreal.EditorDialog.show_message.call_args
+        message = call.args[1]
+        self.assertEqual(call.kwargs['message_category'], 'warning')
+        self.assertLess(message.index('Package Mod'), message.index(f'py "{command}"'))
+        self.assertIn('restart ZoneKit', message)
+        self.assertIn('not the original package', message)
+        self.assertIn('required Workshop item', message)
+
+    def test_framework_handoff_without_generated_command_requests_regeneration(self):
+        unreal = self.unreal()
+        with patch.object(importer, 'unreal', unreal), patch.object(
+                importer, '_main', return_value=(True, None)):
+            importer.main([])
+        message = unreal.EditorDialog.show_message.call_args.args[1]
+        self.assertIn('Regenerate the importer with Export All', message)
+        self.assertIn('after packaging', message)
+
+    def test_import_passes_installed_handoff_to_completion_dialog(self):
+        unreal = self.unreal()
+        command = r'X:\ZoneKit\Mods\TestMod\Arsenal\prepare_release.py'
+        with tempfile.TemporaryDirectory() as folder:
+            manifest = Path(folder) / 'import.json'
+            manifest.write_text(json.dumps({'game_root': '/TestMod'}))
+            instance = SimpleNamespace(run=Mock(return_value=(True, command)))
+            with patch.object(importer, 'unreal', unreal), patch.object(
+                    importer, 'find_manifest', return_value=str(manifest)), patch.object(
+                    importer, 'Importer', return_value=instance):
+                importer.main([])
+        instance.run.assert_called_once()
+        self.assertIn(f'py "{command}"', unreal.EditorDialog.show_message.call_args.args[1])
+
+    def test_non_framework_import_has_no_release_warning(self):
+        unreal = self.unreal()
+        with patch.object(importer, 'unreal', unreal), patch.object(
+                importer, '_main', return_value=(False, r'C:\mod\Arsenal\prepare_release.py')):
+            importer.main([])
+        call = unreal.EditorDialog.show_message.call_args
+        self.assertEqual(call.kwargs['message_category'], 'info')
+        self.assertNotIn('PP Weapon Framework', call.args[1])
+        self.assertNotIn('prepare_release.py', call.args[1])
 
     def test_setup_dry_run_message(self):
         unreal = self.unreal()

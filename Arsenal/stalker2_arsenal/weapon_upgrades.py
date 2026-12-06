@@ -234,7 +234,30 @@ def collect(info):
                 if not all(math.isfinite(value) for value in (effect.value_min, effect.value_max)) \
                         or effect.value_min > effect.value_max:
                     raise RuntimeError(f'Upgrade "{item.name}" needs finite effect values with Min <= Max.')
+        installed = [attachment for attachment in info.get('attachments', ())
+                     if attachment['sid'] in values['attachments']]
+        if installed and all(attachment.get('preinstalled') for attachment in installed):
+            continue
         result.append({'settings': item, 'sid': mapping[item.name], 'base': base, 'values': values})
+    by_name = {row['settings'].name: row for row in result}
+    for row in result:
+        for attr in ('required', 'blocking', 'interchangeable'):
+            disabled = [ref for ref in row['values'][attr] if ref in mapping and ref not in by_name]
+            if disabled:
+                raise RuntimeError(f'Upgrade "{row["settings"].name}" {attr} references a fitted-by-default '
+                                   f'installation upgrade: {", ".join(disabled)}. Remove that relationship.')
+    for row in result:
+        name = row['settings'].name
+        for attr in ('blocking', 'interchangeable'):
+            for other in list(row['values'][attr]):
+                if other in by_name and name not in by_name[other]['values'][attr]:
+                    by_name[other]['values'][attr].append(name)
+    for row in result:
+        if set(row['values']['required']) & set(row['values']['blocking']):
+            raise RuntimeError(f'Upgrade "{row["settings"].name}" requires an upgrade it also blocks.')
+        if set(row['values']['blocking']) & set(row['values']['interchangeable']):
+            raise RuntimeError(f'Upgrade "{row["settings"].name}" cannot both block and replace '
+                               'the same upgrade. Choose blocking or interchangeability, not both.')
     visited = set()
 
     def visit(name, ancestors):
@@ -394,7 +417,7 @@ def export_images(info):
             asset = image_asset(info, item)
             path = os.path.join(info['output_root'], 'UI', 'Arsenal', info['weapon_id'],
                                 asset.rsplit('/', 1)[-1] + '.png')
-            write_texture(item.image, path)
+            write_texture(item.image, path, cache=info.get('asset_cache'), force=info.get('force_export', False))
             entries.append({'file': relative(path, info['output_root']), 'sid': row['sid'],
                             'family': 'upgrade_module', 'asset': asset})
     return entries

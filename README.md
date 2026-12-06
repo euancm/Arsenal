@@ -52,14 +52,33 @@ downloaded Arsenal folder.
    from the menu at the top right and select the downloaded zip **without unzipping it**.
 4. Enable **Stalker 2 Arsenal** and **Rigify**.
 
-For this checkout, the same installable build is included as
-[`stalker2_arsenal-1.1.0.zip`](Arsenal/stalker2_arsenal-1.1.0.zip), with a
-[SHA-256 checksum](Arsenal/stalker2_arsenal-1.1.0.zip.sha256).
+The current installable build is also included in this checkout as
+[`stalker2_arsenal-1.2.0.zip`](Arsenal/stalker2_arsenal-1.2.0.zip), with a
+[SHA-256 checksum](Arsenal/stalker2_arsenal-1.2.0.zip.sha256).
+The historical [1.1.0 ZIP](Arsenal/stalker2_arsenal-1.1.0.zip) is retained.
 
 In the 3D View, press **N** to open the sidebar, then find the **STALKER 2** tab.
 
 If Blender cannot read a bundled resource file, see the
 [download and resource notes](Arsenal/doc/arsenal.md#download-and-resource-notes).
+
+## What's new in 1.2.0
+
+- **Action Mapping:** authored pose/motion slots and guarded recipes for reloads,
+  magazine operations, aimed/canted/scoped firing and underbarrel-state motion.
+- **Faster iteration:** content-checked animation, mesh and texture exports, plus
+  ZoneKit import caching that detects missing or modified destination assets.
+- **Safer pistol CFG inheritance:** private local ancestor chains avoid the
+  `TemplatePistol` / `TemplateWeapon` reference errors seen during cooking.
+- **Inventory and structural-part refinements:** calibrated idle previews, image
+  handling, hidden factory-part exports and mod-owned first-person install clips.
+- **Regression and repository hygiene:** expanded Blender/ZoneKit checks, push/PR
+  validation and exclusion of local mod exports and reference assets.
+
+Action Mapping recipes are experimental and still need donor-specific gameplay
+acceptance. Overlap-blending controls and automatic recipe preview are not enabled.
+This update does not resolve an installed ZoneKit GameData checksum mismatch.
+After upgrading, reload Arsenal and run **Export All** to regenerate embedded scripts.
 
 ## Make your first weapon
 
@@ -106,17 +125,40 @@ Save your Blender file regularly.
 
 ### 4. Export
 
-In panel **5. Export**, press **Export All**. Arsenal checks the settings and
+In panel **6. Export**, press **Export All**. Arsenal checks the settings and
 automatically exports your rig's animations using the template's original names
 and folders. Keep the original action names, even when replacing an animation
 entirely. There is no animation-selection list to maintain.
 
+Version 1.2.0 adds **5. Action Mapping** with essential authored-input
+slots; see the [mapping workflow](Arsenal/doc/exporting_animations.md#action-mapping).
+Guarded recipes automatically generate reloads, magazine attach/detach, aimed/canted/scoped
+firing, aimed fire-mode switches, pose transitions and configured underbarrel-state motion.
+Module shooting/reloading stays independently authored. Inspect is included by assignment.
+Sparse stages retain authored timing with short join blends, calibrated Idle fallback
+for unkeyed controls and blocking mode checks.
+Opt-in overlapping joins and cached recipe preview remain in development; their stage/event
+timing foundation does not change current exports.
+New FBX imports discard unused skin-weight lock metadata without altering existing scene data;
+older actions do not require matching keys for it.
+Supported mod-owned montage timelines follow recipe durations; event-timing and gameplay
+review remain required.
+Structural replacement updates also export hidden factory parts and generate real
+first-person install clips instead of empty bindings; see the
+[replacement workflow](Arsenal/doc/cfg_export.md#replacement-behaviour).
+Regenerate the CFGs and import script before testing these changes in game.
+The historical **1.1.0 ZIP** does not include these additions and retains **5. Export**.
+
 A new action named [`inspect`](Arsenal/doc/exporting_animations.md#pp-weapon-framework-inspect)
 is also supported: the importer creates its player/weapon montages for PP Weapon Framework
-without manual animation wiring.
+without manual animation wiring, including player additive playback against the mod's idle frame.
 
 Arsenal writes the assets and game settings and copies a new ZoneKit import
 script's path to your clipboard. Resolve any errors or warnings before continuing.
+
+Version 1.2.0 keeps unchanged animation, mesh and texture exports.
+CFG/localisation text is regenerated but identical files are not rewritten.
+Use **Re-export Unchanged Files** to force asset export.
 
 ### 5. Bring it into the game
 
@@ -125,7 +167,9 @@ Check the completion message and Output Log for warnings.
 
 Then use **Package Mod** and wait for success. In ZoneKit's Python bar, run
 `py "<full path to your mod's Arsenal/prepare_release.py>"`; the importer creates
-the script and logs the exact command. You can also run the generated script
+the script and logs the exact command. For PP Weapon Framework mods, the completion
+dialog also shows the command and warns against distributing the original package.
+You can also run the generated script
 from Blender's Text Editor. No `.cmd` launcher is needed. Install
 the verified files from the release folder it opens, replacing the older package,
 and test in game. It keeps editor dependencies enabled while preparing the correct
@@ -135,6 +179,12 @@ AnimCollection or localisation editing is needed. See
 
 For later changes, repeat **Export All**, run the newly generated import script,
 and package/prepare the release again. Always use the latest script.
+
+Newly generated 1.2.0 importers also skip unchanged raw FBX/PNG imports while
+still updating materials, sockets and animation playback. Missing or modified
+ZoneKit assets are reimported; missing export sources require **Export All** first.
+Add `--overwrite` after the import script path to force reimport. See
+[incremental export and import](Arsenal/doc/exporting_animations.md#steps).
 
 ## A few important tips
 
@@ -151,11 +201,13 @@ and package/prepare the release again. Always use the latest script.
 
 ## Current limitations
 
-**Gameplay coverage is donor- and feature-specific.** Custom pistols have complete
-round-trip coverage; TRS-301 has also reached gameplay, and the prepared Viper
+**Gameplay coverage is donor- and feature-specific.** Historical UDP custom-pistol
+round trips are confirmed, but the latest pistol changes still need fresh gameplay
+acceptance. TRS-301 has also reached gameplay, and the prepared Viper
 release starts without crashes and supports technician installation. Viper still
 has missing upgrade choices, replacement-mesh overlap and image-composition
-issues. Inspect asset generation is validated; its gameplay test is pending.
+issues. Inspect triggers and firing cancels it; the player additive-playback fix
+still needs gameplay acceptance for positioning and blending.
 See the [current status and open work](Arsenal/PLAN.md#active-work-and-acceptance).
 
 The template menu includes 38 standard
@@ -169,9 +221,9 @@ Remaining shotgun and rifle import/acceptance issues are tracked in the
 Iron-sight alignment remains manual. You can adjust existing
 [weapon sockets in Blender](Arsenal/doc/weapon_sockets.md), but a different model
 may still need aiming and attachment adjustments; referenced scope eye points have
-an alignment helper. The proposed
-[Animation Variant System](New%20Animation%20Workflow%20Redesign%20Brief.md) is not
-implemented. Shared movement animations,
+an alignment helper. The
+[Action Mapping design](New%20Animation%20Workflow%20Redesign%20Brief.md) is partially
+implemented in 1.2.0, not a universal donor-motion replacement. Shared movement animations,
 such as walking and sprinting, still come from the game.
 
 ## Help and detailed guides

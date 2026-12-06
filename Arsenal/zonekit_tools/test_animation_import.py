@@ -16,12 +16,283 @@ runtime = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runtime)
 
 
+class IncrementalImportTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.root = Path(self.folder.name)
+        self.content = self.root / 'Mod' / 'Content'
+        self.content.mkdir(parents=True)
+        self.source = self.root / 'T.png'
+        self.source.write_bytes(b'source')
+        self.package = '/TestMod/T'
+        self.destination = self.content / 'T.uasset'
+        self.dirty = set()
+        self.settings = {'kind': 'texture'}
+        self.asset = SimpleNamespace(get_class=lambda: SimpleNamespace(get_path_name=lambda: '/Script/Engine.Texture2D'))
+        self.library = SimpleNamespace(
+            does_asset_exist=lambda package: (self.content / (package.rsplit('/', 1)[-1] + '.uasset')).is_file(),
+            load_asset=lambda package: self.asset)
+        self.importer = runtime.Importer.__new__(runtime.Importer)
+        self.importer.library = self.library
+        self.importer.manifest = {'game_root': '/TestMod'}
+        self.importer.overwrite = False
+        self.importer.counts = {}
+        self.importer.import_settings = lambda task: self.settings
+        self.importer.tools = SimpleNamespace(import_asset_tasks=Mock(side_effect=self.import_files))
+        self.reload_cache()
+
+    def reload_cache(self):
+        self.importer.import_cache = runtime.ImportCache(
+            str(self.content), '/TestMod', self.library, lambda: self.dirty, 'code', 'engine')
+
+    def import_files(self, tasks):
+        for task in tasks:
+            self.destination.write_bytes(b'imported ' + self.source.read_bytes())
+            task.set_editor_property('imported_object_paths', [self.package + '.T'])
+
+    def task(self):
+        return Properties(filename=str(self.source), destination_path='/TestMod', destination_name='T',
+                          options=None, factory=None, imported_object_paths=[])
+
+    def run_import(self):
+        return self.importer.import_tasks([self.task()])
+
+    def test_keeps_unchanged_import_after_final_updates_and_restores_deleted_destination(self):
+        self.run_import()
+        self.destination.write_bytes(b'final texture settings')
+        self.importer.commit_import_cache()
+        self.reload_cache()
+        self.assertEqual(self.run_import(), [self.package])
+        self.assertEqual(self.importer.tools.import_asset_tasks.call_count, 1)
+        self.destination.unlink()
+        self.run_import()
+        self.assertEqual(self.importer.tools.import_asset_tasks.call_count, 2)
+        self.assertTrue(self.destination.is_file())
+
+    def test_source_settings_dirty_packages_and_output_sidecars_invalidate(self):
+        self.run_import()
+        self.importer.commit_import_cache()
+        for change in (
+                lambda: self.source.write_bytes(b'edited source'),
+                lambda: self.settings.update(kind='normal'),
+                lambda: (self.content / 'T.ubulk').write_bytes(b'new bulk data'),
+                lambda: self.dirty.add(self.package)):
+            before = self.importer.tools.import_asset_tasks.call_count
+            change()
+            self.run_import()
+            self.assertEqual(self.importer.tools.import_asset_tasks.call_count, before + 1)
+            self.dirty.clear()
+            self.importer.commit_import_cache()
+
+    def test_overwrite_bypasses_cache_and_deleted_cache_is_unverified(self):
+        self.run_import()
+        self.importer.commit_import_cache()
+        self.importer.overwrite = True
+        self.run_import()
+        self.assertEqual(self.importer.tools.import_asset_tasks.call_count, 2)
+        self.importer.overwrite = False
+        Path(self.importer.import_cache.path).unlink()
+        self.reload_cache()
+        self.run_import()
+        self.assertEqual(self.importer.tools.import_asset_tasks.call_count, 3)
+
+    def test_missing_sources_block_before_import_even_when_destination_exists(self):
+        self.run_import()
+        self.importer.commit_import_cache()
+        self.source.unlink()
+        self.importer.plan = {'textures': [(str(self.source), '/TestMod', 'T', 'D')]}
+        with self.assertRaisesRegex(RuntimeError, 'Export All'):
+            self.importer.validate_sources()
+        self.assertEqual(self.importer.tools.import_asset_tasks.call_count, 1)
+
+    def test_failed_import_does_not_publish_cache_and_changing_source_blocks_commit(self):
+        self.run_import()
+        self.importer.commit_import_cache()
+        before = Path(self.importer.import_cache.path).read_bytes()
+        self.source.write_bytes(b'new source')
+        self.importer.tools.import_asset_tasks.side_effect = RuntimeError('Import failed')
+        with self.assertRaisesRegex(RuntimeError, 'Import failed'):
+            self.run_import()
+        self.assertEqual(before, Path(self.importer.import_cache.path).read_bytes())
+        self.importer.tools.import_asset_tasks.side_effect = self.import_files
+        self.run_import()
+        self.source.write_bytes(b'changed during import')
+        with self.assertRaisesRegex(RuntimeError, 'changed during import'):
+            self.importer.commit_import_cache()
+        self.assertEqual(before, Path(self.importer.import_cache.path).read_bytes())
+
+    def test_fbx_settings_include_the_resolved_mod_skeleton_and_factory(self):
+        skeleton_path = '/TestMod/SK_Probe_Skeleton'
+        (self.content / 'SK_Probe_Skeleton.uasset').write_bytes(b'skeleton')
+        skeleton = SimpleNamespace(get_path_name=lambda: skeleton_path + '.SK_Probe_Skeleton')
+        fields = dict(automated_import_should_detect_type=False, mesh_type_to_import='animation',
+                      import_mesh=False, import_as_skeletal=False, import_animations=True,
+                      import_materials=False, import_textures=False, create_physics_asset=False,
+                      skeleton=skeleton, anim_sequence_import_data=Properties(
+                          preserve_local_transform=True, use_default_sample_rate=False, custom_sample_rate=0))
+        task = self.task()
+        task.set_editor_property('options', Properties(**fields))
+        task.set_editor_property('factory', SimpleNamespace(
+            get_class=lambda: SimpleNamespace(get_path_name=lambda: '/Script/UnrealEd.FbxFactory')))
+        api = SimpleNamespace(SystemLibrary=SimpleNamespace(
+            get_console_variable_bool_value=lambda name: False))
+        with patch.object(runtime, 'unreal', api):
+            first = runtime.Importer.import_settings(self.importer, task)
+            (self.content / 'SK_Probe_Skeleton.uasset').write_bytes(b'changed skeleton')
+            second = runtime.Importer.import_settings(self.importer, task)
+        self.assertNotEqual(first, second)
+        self.assertEqual(first['factory'], '/Script/UnrealEd.FbxFactory')
+        self.assertEqual(first['skeleton'], skeleton_path)
+
+
+class MeshFreeDonorTests(unittest.TestCase):
+    source = """TemplateWeapon : struct.begin
+   SID = TemplateWeapon
+   ParentValue = 1
+struct.end
+TemplatePistol : struct.begin {refkey=TemplateWeapon}
+   SID = TemplatePistol
+   WeaponType = EWeaponType::Pistol
+struct.end
+GunUDP_HG : struct.begin {refkey=TemplatePistol}
+   SID = GunUDP_HG
+   SpecialValue = retained
+   Nested : struct.begin {bskipref}
+      [0] = retained
+   struct.end
+   WeaponStaticMeshParts : struct.begin
+      [0] : struct.begin
+         MeshPath = DonorSlide
+      struct.end
+   struct.end
+   AfterMesh : struct.begin
+      NestedValue = still_retained
+   struct.end
+struct.end
+"""
+    export = """// Arsenal mesh-free donor: GunUDP_HG
+GunCustom_HG : struct.begin {refkey=GunCustom_HG_ArsenalMeshFreeBase}
+   SID = GunCustom_HG
+   WeaponStaticMeshParts : struct.begin {bskipref}
+      [0] : struct.begin
+         MeshPath = CustomSlide
+      struct.end
+   struct.end
+struct.end
+"""
+
+    def test_creates_private_donor_without_static_parts(self):
+        result = runtime.mesh_free_general_setup(self.export, self.source)
+        self.assertIn('GunCustom_HG_ArsenalMeshFreeBase_Ancestor0 : struct.begin\n'
+                      '   SID = GunCustom_HG_ArsenalMeshFreeBase_Ancestor0\n'
+                      '   ParentValue = 1', result)
+        self.assertIn('GunCustom_HG_ArsenalMeshFreeBase_Ancestor1 : struct.begin '
+                      '{refkey=GunCustom_HG_ArsenalMeshFreeBase_Ancestor0}\n'
+                      '   SID = GunCustom_HG_ArsenalMeshFreeBase_Ancestor1\n'
+                      '   WeaponType = EWeaponType::Pistol', result)
+        self.assertIn('GunCustom_HG_ArsenalMeshFreeBase : struct.begin '
+                      '{refkey=GunCustom_HG_ArsenalMeshFreeBase_Ancestor1}', result)
+        self.assertIn('SID = GunCustom_HG_ArsenalMeshFreeBase', result)
+        self.assertNotIn('refurl=@BaseGame', result)
+        self.assertNotIn('SID = TemplateWeapon', result)
+        self.assertNotIn('SID = TemplatePistol', result)
+        self.assertIn('SpecialValue = retained', result)
+        self.assertIn('Nested : struct.begin {bskipref}', result)
+        self.assertIn('NestedValue = still_retained', result)
+        self.assertNotIn('DonorSlide', result)
+        self.assertIn('MeshPath = CustomSlide', result)
+        self.assertEqual(result.count('WeaponStaticMeshParts : struct.begin'), 1)
+
+    def test_donor_without_parent_has_no_private_ancestors(self):
+        source = self.source.replace('GunUDP_HG : struct.begin {refkey=TemplatePistol}',
+                                     'GunUDP_HG : struct.begin')
+        result = runtime.mesh_free_general_setup(self.export, source)
+        self.assertIn('GunCustom_HG_ArsenalMeshFreeBase : struct.begin\n'
+                      '   SID = GunCustom_HG_ArsenalMeshFreeBase', result)
+        self.assertNotIn('_Ancestor', result)
+        self.assertNotIn('DonorSlide', result)
+
+    def test_rejects_missing_donor_and_ancestor_meshes(self):
+        with self.assertRaisesRegex(RuntimeError, 'donor'):
+            runtime.mesh_free_general_setup(self.export, self.source.replace('GunUDP_HG :', 'GunOther :'))
+        source = self.source.replace('   ParentValue = 1', '   WeaponStaticMeshParts : struct.begin\n'
+                                      '   struct.end')
+        with self.assertRaisesRegex(RuntimeError, 'ancestor'):
+            runtime.mesh_free_general_setup(self.export, source)
+        source = self.source.replace('TemplateWeapon : struct.begin',
+                                     'TemplateWeapon : struct.begin {refkey=TemplatePistol}')
+        with self.assertRaisesRegex(RuntimeError, 'Circular'):
+            runtime.mesh_free_general_setup(self.export, source)
+
+    def test_import_prepares_every_exported_weapon_without_touching_sources(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            project = root / 'Project'
+            donor = project / 'Content' / 'GameLite' / 'GameData' / 'WeaponData' / 'WeaponGeneralSetupPrototypes.cfg'
+            donor.parent.mkdir(parents=True)
+            donor.write_text(self.source, encoding='utf-8')
+            export = root / 'Export'
+            source_folder = (export / 'GameLite' / 'ModGameData' / 'TestMod' / 'WeaponData'
+                             / 'WeaponGeneralSetupPrototypes')
+            source_folder.mkdir(parents=True)
+            first = source_folder / 'First.cfg'
+            second = source_folder / 'Second.cfg'
+            first.write_text(self.export, encoding='utf-8')
+            second.write_text(self.export.replace('GunCustom_HG', 'GunSecond_HG'), encoding='utf-8')
+            target = root / 'ModContent'
+            target.mkdir()
+            importer = runtime.Importer.__new__(runtime.Importer)
+            importer.base_dir = str(export)
+            importer.manifest = {'game_root': '/TestMod', 'weapon': 'first'}
+            importer.mod_content_folder = Mock(return_value=str(target))
+            importer.counts = {}
+            api = SimpleNamespace(Paths=SimpleNamespace(project_dir=lambda: str(project)))
+            with patch.object(runtime, 'unreal', api), patch.object(runtime, 'log'):
+                importer.copy_game_data()
+            for path, sid in ((first, 'GunCustom_HG'), (second, 'GunSecond_HG')):
+                output = (target / 'GameLite' / path.relative_to(export / 'GameLite')).read_text(encoding='utf-8')
+                self.assertIn(f'{sid}_ArsenalMeshFreeBase : struct.begin', output)
+                self.assertNotIn('DonorSlide', output)
+                self.assertIn('CustomSlide', output)
+                self.assertNotIn('_ArsenalMeshFreeBase : struct.begin', path.read_text(encoding='utf-8'))
+            self.assertEqual(donor.read_text(encoding='utf-8'), self.source)
+
+    def test_invalid_export_is_rejected_before_copying_any_cfg(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            project = root / 'Project'
+            donor = project / 'Content' / 'GameLite' / 'GameData' / 'WeaponData' / 'WeaponGeneralSetupPrototypes.cfg'
+            donor.parent.mkdir(parents=True)
+            donor.write_text(self.source, encoding='utf-8')
+            export = root / 'Export'
+            source_folder = (export / 'GameLite' / 'ModGameData' / 'TestMod' / 'WeaponData'
+                             / 'WeaponGeneralSetupPrototypes')
+            source_folder.mkdir(parents=True)
+            (source_folder / 'Invalid.cfg').write_text(self.export.replace('GunUDP_HG', 'Unknown'),
+                                                      encoding='utf-8')
+            target = root / 'ModContent'
+            target.mkdir()
+            importer = runtime.Importer.__new__(runtime.Importer)
+            importer.base_dir = str(export)
+            importer.manifest = {'game_root': '/TestMod', 'weapon': 'first'}
+            importer.mod_content_folder = Mock(return_value=str(target))
+            importer.counts = {}
+            api = SimpleNamespace(Paths=SimpleNamespace(project_dir=lambda: str(project)))
+            with patch.object(runtime, 'unreal', api), self.assertRaisesRegex(RuntimeError, 'donor'):
+                importer.copy_game_data()
+            self.assertFalse((target / 'GameLite').exists())
+
+
 class Properties:
     def __init__(self, **values):
         self.values = values
 
     def set_editor_property(self, name, value):
         self.values[name] = value
+
+    def set_editor_properties(self, values):
+        self.values.update(values)
 
     def get_editor_property(self, name):
         return self.values[name]
@@ -63,6 +334,262 @@ class LocalizationText(Properties):
             return False
         self.values.update(SID=json.loads(match[1]), LanguagesToLocalizedStrings=languages)
         return True
+
+
+class GripStruct(Properties):
+    def copy(self):
+        return GripStruct(**self.values)
+
+    def export_text(self):
+        return json.dumps(self.values, sort_keys=True, default=lambda value: (
+            value.export_text() if isinstance(value, GripStruct) else value.get_path_name()))
+
+
+class GripImportTests(unittest.TestCase):
+    def fixture(self):
+        class SkeletalMesh(Properties):
+            pass
+
+        root = '/TestMod/_STALKER2'
+        sequence_path = root + '/Animations/Player/AnimSequences/smg/test/Idle/AS_fp_test_idle_grip'
+        collection_path = root + '/Animations/Weapons/smg/test/AnimCollections/AnimCollection_fp_test'
+        skeleton_path = root + '/SkeletalMeshes/SK_Stalker'
+        skeleton = Properties(path=skeleton_path)
+        sequence = Properties(path=sequence_path, additive_anim_type='none', skeleton=skeleton)
+        poses = GripStruct(grip_idle=None, grip_aim_idle=None, idle_additive='unchanged additive')
+        original = GripStruct(player_weapon_base_poses=poses, player_anim_blueprint='shared player layer')
+        collection = Properties(path=collection_path, weapon_animations=original)
+        collection.modify = Mock()
+        importer = runtime.Importer.__new__(runtime.Importer)
+        importer.manifest = {
+            'weapon': 'test', 'game_root': '/TestMod', 'grip_pose': sequence_path,
+            'player_skeleton': skeleton_path, 'attachments': [{'kind': 'grip', 'sid': 'ShortBarrel'}],
+            'animations': {'player': [sequence_path[len('/TestMod/'):] + '.fbx'], 'weapon': []}}
+        importer.counts = {}
+        assets = {sequence_path: sequence, skeleton_path: skeleton, collection_path: collection}
+        importer.library = SimpleNamespace(load_asset=Mock(side_effect=assets.get),
+                                           save_loaded_asset=Mock(return_value=True))
+        importer.mod_assets = Mock(return_value={'collection': {collection_path.lower(): collection_path}})
+        native = SimpleNamespace(AnimSequence=Properties, PlayerFirearmAnimCollection=Properties,
+                                 SkeletalMesh=SkeletalMesh,
+                                 AdditiveAnimationType=SimpleNamespace(AAT_NONE='none'))
+        return importer, sequence, collection, original, native
+
+    def test_authored_duration_manifest_accepts_only_current_mod_owned_exports(self):
+        manifest = {
+            'game_root': '/TestMod',
+            'animations': {'player': ['Animations/reload.fbx'], 'weapon': ['Weapons/reload.fbx']},
+            'retimed_sequences': ['/TestMod/Animations/reload', '/TestMod/Weapons/reload']}
+        self.assertEqual(runtime.validate_retimed_sequences(manifest), set(manifest['retimed_sequences']))
+        for paths in ('/TestMod/Animations/reload', [None], ['/Game/Animations/reload'],
+                      ['/OtherMod/Animations/reload'], ['/TestMod/Animations/stale']):
+            with self.subTest(paths=paths), self.assertRaises(RuntimeError):
+                runtime.validate_retimed_sequences(dict(manifest, retimed_sequences=paths))
+        self.assertEqual(runtime.validate_retimed_sequences({}), set())
+
+    def test_authored_duration_reload_failure_restores_original_package_and_surfaces_error(self):
+        importer, sequence, _collection, _original, _native = self.fixture()
+        sequence.values['length'] = 1.0
+        sequence_path = sequence.get_path_name()
+        importer.manifest['retimed_sequences'] = [sequence_path]
+        montage = Properties(path='/TestMod/Animations/MG_reload')
+        montage.get_first_anim_reference = lambda: sequence
+        timing = SimpleNamespace(
+            lengths=[4], rates=[1], reference_paths=lambda: [sequence_path], retime=Mock(return_value=b'new'))
+        patcher = SimpleNamespace(
+            Package=lambda _data: SimpleNamespace(referenced_packages=lambda: [(sequence_path, [])]),
+            MontageTiming=lambda _data: timing)
+        native = SimpleNamespace(AnimSequence=Properties, AnimationLibrary=SimpleNamespace(
+            get_montage_slot_names=lambda _asset: ['NativeSlot'],
+            get_animation_notify_events=lambda _asset: []))
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / 'MG_reload.uasset'
+            file.write_bytes(b'original')
+
+            def native_save(_asset, _dirty):
+                file.write_bytes(b'native save clamped timeline')
+                return True
+
+            importer.library.save_loaded_asset.side_effect = native_save
+            setup = SimpleNamespace(load_patcher=lambda: patcher, mod_file=lambda *_args: str(file),
+                                    reload_packages=Mock(side_effect=[False, True]))
+            importer.setup_module = lambda: setup
+            importer.base_dir = folder
+            with patch.object(runtime, 'unreal', native), self.assertRaisesRegex(RuntimeError, 'could not reload'):
+                importer.retime_recipe_montage(montage)
+            self.assertEqual(file.read_bytes(), b'original')
+            self.assertEqual([call.args for call in importer.library.save_loaded_asset.call_args_list],
+                             [(montage, False), (montage, False)])
+            self.assertEqual(setup.reload_packages.call_count, 2)
+            backups = list((Path(folder) / 'montage_timing_backups').glob('*.bak'))
+            self.assertEqual(len(backups), 1)
+            self.assertEqual(backups[0].read_bytes(), b'original')
+            self.assertFalse(list(Path(folder).glob('*.tmp')))
+
+    def test_grip_requires_configured_attachment_and_exported_owned_player_pose(self):
+        importer, *_rest = self.fixture()
+        manifest = importer.manifest
+        self.assertEqual(runtime.validate_grip_pose(manifest), manifest['grip_pose'])
+        for field, value in (('grip_pose', '/Game/Untouched'),
+                             ('attachments', []), ('animations', {'player': [], 'weapon': []})):
+            invalid = dict(manifest, **{field: value})
+            with self.assertRaises(RuntimeError):
+                runtime.validate_grip_pose(invalid)
+        self.assertIsNone(runtime.validate_grip_pose({}))
+
+    def test_synthetic_weapon_grip_inherits_idle_root_motion_and_is_repeatable(self):
+        importer, _player, _collection, _original, native = self.fixture()
+        root = '/TestMod/_STALKER2/Animations/Weapons/smg/test/AnimSequences/fp/Idle'
+        grip_path, idle_path = root + '/AS_test_fp_idle_grip', root + '/AS_test_fp_idle'
+        skeleton = Properties(path='/TestMod/Skeleton')
+        grip = Properties(path=grip_path, length=1, skeleton=skeleton, additive_anim_type='none',
+                          force_root_lock=False, root_motion_root_lock='ref_pose', enable_root_motion=False)
+        idle = Properties(path=idle_path, length=1, skeleton=skeleton, additive_anim_type='none',
+                          force_root_lock=True, root_motion_root_lock='ref_pose', enable_root_motion=False)
+        importer.manifest['weapon_grip_pose'] = grip_path
+        importer.manifest['animations']['weapon'] = [grip_path[len('/TestMod/'):] + '.fbx']
+        importer.library.load_asset.side_effect = {grip_path: grip, idle_path: idle}.get
+        with patch.object(runtime, 'unreal', native), patch.object(runtime, 'log'):
+            importer.update_weapon_grip_pose()
+            importer.update_weapon_grip_pose()
+        self.assertTrue(grip.get_editor_property('force_root_lock'))
+        self.assertEqual(grip.get_editor_property('root_motion_root_lock'), 'ref_pose')
+        self.assertFalse(grip.get_editor_property('enable_root_motion'))
+        self.assertEqual(grip.get_editor_property('additive_anim_type'), 'none')
+        importer.library.save_loaded_asset.assert_called_once_with(grip, False)
+
+    def test_weapon_grip_refuses_unowned_missing_or_incompatible_assets(self):
+        importer, _player, _collection, _original, native = self.fixture()
+        root = '/TestMod/_STALKER2/Animations/Weapons/smg/test/AnimSequences/fp/Idle'
+        grip_path, idle_path = root + '/AS_test_fp_idle_grip', root + '/AS_test_fp_idle'
+        skeleton = Properties(path='/TestMod/Skeleton')
+        grip = Properties(path=grip_path, length=1, skeleton=skeleton, additive_anim_type='none',
+                          force_root_lock=False, root_motion_root_lock='ref_pose', enable_root_motion=False)
+        idle = Properties(path=idle_path, length=1, skeleton=skeleton, additive_anim_type='none',
+                          force_root_lock=True, root_motion_root_lock='ref_pose', enable_root_motion=False)
+        importer.manifest['weapon_grip_pose'] = grip_path
+        importer.manifest['animations']['weapon'] = [grip_path[len('/TestMod/'):] + '.fbx']
+        assets = {grip_path: grip, idle_path: idle}
+        importer.library.load_asset.side_effect = assets.get
+        with patch.object(runtime, 'unreal', native):
+            for path in ('/Game/Shared', root + '/missing'):
+                with self.subTest(path=path), self.assertRaises(RuntimeError):
+                    runtime.validate_weapon_grip_pose(dict(importer.manifest, weapon_grip_pose=path))
+            with self.assertRaises(RuntimeError):
+                runtime.validate_weapon_grip_pose(dict(importer.manifest, grip_pose=None))
+            for field, value in (('path', '/Game/Shared'), ('skeleton', Properties()), ('additive_anim_type', 'mesh')):
+                with self.subTest(field=field):
+                    original = grip.values[field]
+                    grip.values[field] = value
+                    with self.assertRaises(RuntimeError):
+                        importer.update_weapon_grip_pose()
+                    grip.values[field] = original
+            assets[idle_path] = None
+            with self.assertRaises(RuntimeError):
+                importer.update_weapon_grip_pose()
+        importer.library.save_loaded_asset.assert_not_called()
+
+    def test_weapon_grip_reports_root_motion_readback_and_save_failures(self):
+        importer, _player, _collection, _original, native = self.fixture()
+        root = '/TestMod/_STALKER2/Animations/Weapons/smg/test/AnimSequences/fp/Idle'
+        grip_path, idle_path = root + '/AS_test_fp_idle_grip', root + '/AS_test_fp_idle'
+        importer.manifest['weapon_grip_pose'] = grip_path
+        importer.manifest['animations']['weapon'] = [grip_path[len('/TestMod/'):] + '.fbx']
+        for failure in ('readback', 'save'):
+            with self.subTest(failure=failure):
+                grip = Properties(path=grip_path, length=1, skeleton='weapon', additive_anim_type='none',
+                                  force_root_lock=False, root_motion_root_lock='ref_pose', enable_root_motion=False)
+                idle = Properties(path=idle_path, length=1, skeleton='weapon', additive_anim_type='none',
+                                  force_root_lock=True, root_motion_root_lock='ref_pose', enable_root_motion=False)
+                if failure == 'readback':
+                    grip.set_editor_properties = Mock()
+                importer.library.load_asset.side_effect = {grip_path: grip, idle_path: idle}.get
+                importer.library.save_loaded_asset.reset_mock(return_value=True)
+                importer.library.save_loaded_asset.return_value = False
+                error = 'Could not configure' if failure == 'readback' else 'Could not save'
+                with patch.object(runtime, 'unreal', native), self.assertRaisesRegex(RuntimeError, error):
+                    importer.update_weapon_grip_pose()
+                if failure == 'readback':
+                    importer.library.save_loaded_asset.assert_not_called()
+
+    def test_native_grip_binding_is_detached_repeatable_and_keeps_other_pose_fields(self):
+        importer, sequence, collection, original, native = self.fixture()
+        before = original.export_text()
+        with patch.object(runtime, 'unreal', native), patch.object(runtime, 'log'):
+            importer.update_grip_pose()
+            importer.update_grip_pose()
+        self.assertEqual(original.export_text(), before)
+        animations = collection.get_editor_property('weapon_animations')
+        poses = animations.get_editor_property('player_weapon_base_poses')
+        self.assertIs(poses.get_editor_property('grip_idle'), sequence)
+        self.assertIs(poses.get_editor_property('grip_aim_idle'), sequence)
+        self.assertEqual(poses.get_editor_property('idle_additive'), 'unchanged additive')
+        self.assertEqual(animations.get_editor_property('player_anim_blueprint'), 'shared player layer')
+        importer.library.save_loaded_asset.assert_called_once_with(collection)
+
+    def test_failed_grip_readback_or_save_restores_original_collection(self):
+        for failure in ('readback', 'save'):
+            with self.subTest(failure=failure):
+                importer, _sequence, collection, original, native = self.fixture()
+                before = original.export_text()
+                if failure == 'readback':
+                    collection.set_editor_property = Mock()
+                else:
+                    importer.library.save_loaded_asset.return_value = False
+                with patch.object(runtime, 'unreal', native), self.assertRaises(RuntimeError):
+                    importer.update_grip_pose()
+                self.assertEqual(collection.get_editor_property('weapon_animations').export_text(), before)
+                self.assertEqual(original.export_text(), before)
+
+    def test_grip_binding_resolves_the_exported_player_mesh_to_its_skeleton(self):
+        importer, sequence, collection, _original, native = self.fixture()
+        player_path = importer.manifest['player_skeleton']
+        skeleton = sequence.get_editor_property('skeleton')
+        skeleton.values['path'] = player_path + '_Skeleton'
+        mesh = native.SkeletalMesh(path=player_path, skeleton=skeleton)
+        load_asset = importer.library.load_asset.side_effect
+        importer.library.load_asset.side_effect = lambda path: mesh if path == player_path else load_asset(path)
+        with patch.object(runtime, 'unreal', native), patch.object(runtime, 'log'):
+            importer.update_grip_pose()
+        poses = collection.get_editor_property('weapon_animations').get_editor_property('player_weapon_base_poses')
+        self.assertIs(poses.get_editor_property('grip_idle'), sequence)
+        self.assertIs(poses.get_editor_property('grip_aim_idle'), sequence)
+        importer.library.save_loaded_asset.assert_called_once_with(collection)
+
+    def test_grip_binding_still_refuses_a_missing_or_different_player_skeleton(self):
+        for skeleton in (None, Properties(path='/OtherMod/Skeleton')):
+            with self.subTest(skeleton=skeleton):
+                importer, sequence, collection, _original, native = self.fixture()
+                sequence.values['skeleton'] = skeleton
+                with patch.object(runtime, 'unreal', native), self.assertRaisesRegex(
+                        RuntimeError, 'does not use the exported player skeleton'):
+                    importer.update_grip_pose()
+                collection.modify.assert_not_called()
+                importer.library.save_loaded_asset.assert_not_called()
+
+    def test_grip_binding_uses_the_same_missing_reference_fallback_as_animation_import(self):
+        importer, sequence, collection, _original, native = self.fixture()
+        player_path = importer.manifest['player_skeleton']
+        skeleton = sequence.get_editor_property('skeleton')
+        skeleton.values['path'] = '/Game/_STALKER2/SkeletalMeshes/SK_Stalker'
+        load_asset = importer.library.load_asset.side_effect
+        importer.library.load_asset.side_effect = lambda path: None if path == player_path else load_asset(path)
+        importer.find_skeleton_asset = Mock(return_value=skeleton)
+        with patch.object(runtime, 'unreal', native), patch.object(runtime, 'log'):
+            importer.update_grip_pose()
+        importer.find_skeleton_asset.assert_called_once_with(player_path)
+        importer.library.save_loaded_asset.assert_called_once_with(collection)
+
+    def test_grip_binding_refuses_redirects_to_shared_assets_before_modifying(self):
+        for redirected in ('sequence', 'collection'):
+            with self.subTest(redirected=redirected):
+                importer, sequence, collection, _original, native = self.fixture()
+                asset = sequence if redirected == 'sequence' else collection
+                asset.values['path'] = '/Game/Untouched'
+                with patch.object(runtime, 'unreal', native), self.assertRaises(RuntimeError):
+                    importer.update_grip_pose()
+                collection.modify.assert_not_called()
+                importer.library.save_loaded_asset.assert_not_called()
 
 
 class InspectImportTests(unittest.TestCase):
@@ -137,6 +664,111 @@ class InspectImportTests(unittest.TestCase):
             notifies.return_value = ['unsafe donor notify']
             with self.assertRaisesRegex(RuntimeError, 'notifies'):
                 runtime.Importer.check_inspect_montage(montage, sequence, 'MainActionSlot')
+
+    def test_inspect_uses_mesh_space_additive_against_owned_idle_and_is_repeatable(self):
+        importer = runtime.Importer.__new__(runtime.Importer)
+        importer.manifest = self.manifest()
+        importer.counts = {}
+        sequence = Properties(path='/TestMod/AS_fp_test_inspect', length=4, skeleton='player',
+                              additive_anim_type='none', ref_pose_type='none',
+                              ref_frame_index=0, ref_pose_seq=None)
+        sequence.set_editor_property = Mock(side_effect=AssertionError('Unsafe intermediate additive state'))
+        sequence.set_editor_properties = Mock(wraps=sequence.set_editor_properties)
+        reference = Properties(length=1, skeleton='player', additive_anim_type='none')
+        importer.library = SimpleNamespace(load_asset=Mock(return_value=reference),
+                                           save_loaded_asset=Mock(return_value=True))
+        native = SimpleNamespace(AnimSequence=Properties,
+                                 AdditiveAnimationType=SimpleNamespace(
+                                     AAT_NONE='none', AAT_ROTATION_OFFSET_MESH_SPACE='mesh'),
+                                 AdditiveBasePoseType=SimpleNamespace(ABPT_ANIM_FRAME='frame'))
+        with patch.object(runtime, 'unreal', native), patch.object(runtime, 'log'):
+            importer.configure_inspect_playback(sequence, importer.manifest['inspect']['player'])
+            importer.configure_inspect_playback(sequence, importer.manifest['inspect']['player'])
+        importer.library.load_asset.assert_called_with(
+            '/TestMod/_STALKER2/Animations/Player/AnimSequences/ar/test/Idle/AS_fp_test_idle')
+        self.assertEqual(sequence.values['additive_anim_type'], 'mesh')
+        self.assertEqual(sequence.values['ref_pose_type'], 'frame')
+        self.assertIs(sequence.values['ref_pose_seq'], reference)
+        self.assertEqual(sequence.values['ref_frame_index'], 0)
+        self.assertEqual(sequence.get_play_length(), 4)
+        importer.library.save_loaded_asset.assert_called_once_with(sequence)
+        sequence.set_editor_property.assert_not_called()
+        sequence.set_editor_properties.assert_called_once()
+
+    def test_inspect_rejects_missing_invalid_or_incompatible_idle_without_saving(self):
+        importer = runtime.Importer.__new__(runtime.Importer)
+        importer.manifest = self.manifest()
+        sequence = Properties(length=4, skeleton='player')
+        importer.library = SimpleNamespace(load_asset=Mock(), save_loaded_asset=Mock())
+        native = SimpleNamespace(AnimSequence=Properties,
+                                 AdditiveAnimationType=SimpleNamespace(AAT_NONE='none'))
+        references = (
+            (None, 'mod-owned player idle'),
+            (Properties(length=0), 'mod-owned player idle'),
+            (Properties(length=1, skeleton='weapon'), 'different skeleton'),
+            (Properties(length=1, skeleton='player', additive_anim_type='mesh'), 'full-pose'),
+        )
+        with patch.object(runtime, 'unreal', native):
+            for reference, error in references:
+                with self.subTest(error=error):
+                    importer.library.load_asset.return_value = reference
+                    with self.assertRaisesRegex(RuntimeError, error):
+                        importer.configure_inspect_playback(sequence, importer.manifest['inspect']['player'])
+        importer.library.save_loaded_asset.assert_not_called()
+        self.assertEqual(sequence.values, {'length': 4, 'skeleton': 'player'})
+
+    def test_weapon_inspect_inherits_idle_root_lock_without_changing_additive_mode(self):
+        for force_lock in (True, False):
+            with self.subTest(force_lock=force_lock):
+                importer = runtime.Importer.__new__(runtime.Importer)
+                importer.manifest = self.manifest()
+                sequence = Properties(length=4, skeleton='weapon', additive_anim_type='none',
+                                      force_root_lock=not force_lock, root_motion_root_lock='first_frame',
+                                      enable_root_motion=True)
+                reference = Properties(length=1, skeleton='weapon', additive_anim_type='none',
+                                       force_root_lock=force_lock, root_motion_root_lock='ref_pose',
+                                       enable_root_motion=False)
+                before_reference = dict(reference.values)
+                importer.library = SimpleNamespace(load_asset=Mock(return_value=reference),
+                                                   save_loaded_asset=Mock(return_value=True))
+                native = SimpleNamespace(AnimSequence=Properties,
+                                         AdditiveAnimationType=SimpleNamespace(AAT_NONE='none'))
+                with patch.object(runtime, 'unreal', native), patch.object(runtime, 'log'):
+                    for _ in range(2):
+                        importer.configure_inspect_playback(
+                            sequence, importer.manifest['inspect']['weapon'], kind='weapon')
+                importer.library.load_asset.assert_called_with(
+                    '/TestMod/_STALKER2/Animations/Weapons/ar/test/AnimSequences/fp/Idle/AS_test_fp_idle')
+                self.assertEqual(sequence.values['force_root_lock'], force_lock)
+                self.assertEqual(sequence.values['root_motion_root_lock'], 'ref_pose')
+                self.assertFalse(sequence.values['enable_root_motion'])
+                self.assertEqual(sequence.values['additive_anim_type'], 'none')
+                self.assertEqual(sequence.get_play_length(), 4)
+                self.assertEqual(reference.values, before_reference)
+                importer.library.save_loaded_asset.assert_called_once_with(sequence, False)
+
+    def test_weapon_inspect_reports_root_motion_readback_and_save_failures(self):
+        for failure in ('readback', 'save'):
+            with self.subTest(failure=failure):
+                importer = runtime.Importer.__new__(runtime.Importer)
+                importer.manifest = self.manifest()
+                sequence = Properties(length=4, skeleton='weapon', force_root_lock=False,
+                                      root_motion_root_lock='ref_pose', enable_root_motion=False)
+                reference = Properties(length=1, skeleton='weapon', additive_anim_type='none',
+                                       force_root_lock=True, root_motion_root_lock='ref_pose',
+                                       enable_root_motion=False)
+                if failure == 'readback':
+                    sequence.set_editor_properties = Mock()
+                importer.library = SimpleNamespace(load_asset=Mock(return_value=reference),
+                                                   save_loaded_asset=Mock(return_value=False))
+                native = SimpleNamespace(AnimSequence=Properties,
+                                         AdditiveAnimationType=SimpleNamespace(AAT_NONE='none'))
+                error = 'Could not configure' if failure == 'readback' else 'Could not save'
+                with patch.object(runtime, 'unreal', native), self.assertRaisesRegex(RuntimeError, error):
+                    importer.configure_inspect_playback(
+                        sequence, importer.manifest['inspect']['weapon'], kind='weapon')
+                if failure == 'readback':
+                    importer.library.save_loaded_asset.assert_not_called()
 
 
 class UIImportTests(unittest.TestCase):
@@ -500,13 +1132,35 @@ class FrameworkDependencyTests(unittest.TestCase):
             before = descriptor.read_bytes()
             with patch.object(runtime, 'unreal', api), patch.object(runtime, 'log'), patch.object(
                     runtime, 'RELEASE_SOURCE', source):
-                importer.install_release_command()
+                required, command_path = importer.install_release_command()
             command = descriptor.parent / 'Arsenal' / 'prepare_release.py'
+            self.assertTrue(required)
+            self.assertEqual(command_path, str(command))
             namespace = {'__name__': 'test_generated_release'}
             exec(compile(command.read_text(), 'release', 'exec'), namespace)
             self.assertEqual(namespace['CONFIG'], {
                 'project': str(project / 'Stalker2.uproject'), 'descriptor': str(descriptor)})
             self.assertEqual(descriptor.read_bytes(), before)
+
+    def test_release_handoff_detects_dependency_retained_from_another_weapon(self):
+        source = (path.parent / 'release_package.py').read_text(encoding='utf-8')
+        with tempfile.TemporaryDirectory() as folder:
+            importer, api, descriptor, _cfg, original = self.make(Path(folder))
+            importer.manifest['required_plugins'] = []
+            with patch.object(runtime, 'unreal', api), patch.object(runtime, 'log'), patch.object(
+                    runtime, 'RELEASE_SOURCE', source):
+                required, _command = importer.install_release_command()
+                self.assertTrue(required)
+                original['Plugins'].pop()
+                descriptor.write_text(json.dumps(original))
+                required, _command = importer.install_release_command()
+            self.assertFalse(required)
+
+    def test_missing_release_source_keeps_framework_handoff(self):
+        importer = runtime.Importer.__new__(runtime.Importer)
+        importer.manifest = {'required_plugins': ['PP_weapon_framework']}
+        with patch.object(runtime, 'RELEASE_SOURCE', None), patch.object(runtime, 'warn'):
+            self.assertEqual(importer.install_release_command(), (True, None))
 
 
 class GameDataImportTests(unittest.TestCase):
@@ -582,7 +1236,8 @@ class GameDataImportTests(unittest.TestCase):
             self.assertFalse(legacy.exists())
             self.assertTrue((target / other.relative_to(export)).is_file())
             self.assertEqual(importer.counts['distribution weapons'], 2)
-            self.assertEqual(importer.counts['CFG files copied'], 1)
+            self.assertEqual(importer.counts['CFG files copied'], 0)
+            self.assertEqual(importer.counts['unchanged CFG files kept'], 1)
 
     def test_distribution_validation_failure_precedes_cfg_copy(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -670,6 +1325,52 @@ class GameDataImportTests(unittest.TestCase):
                 importer.copy_game_data()
             warning.assert_not_called()
             self.assertEqual(importer.counts['CFG files copied'], 1)
+
+    def test_old_mod_base_game_patches_are_not_recopied(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            export, target = root / 'export', root / 'mod'
+            patches = export / 'GameLite' / 'GameData' / 'ItemPrototypes'
+            patches.mkdir(parents=True)
+            for name in ('OldMod_TestWeaponReplacement.cfg', 'OldMod_TestAttachmentCompatibility.cfg',
+                         'TestMod_TestWeaponReplacement.cfg', 'UserPatch.cfg'):
+                (patches / name).write_text(name, encoding='utf-8')
+            importer = runtime.Importer.__new__(runtime.Importer)
+            importer.base_dir = str(export)
+            importer.manifest = {'game_root': '/TestMod'}
+            importer.mod_content_folder = Mock(return_value=str(target))
+            importer.counts = {}
+            with patch.object(runtime, 'warn') as warning, patch.object(runtime, 'log'):
+                importer.copy_game_data()
+            copied = target / 'GameLite' / 'GameData' / 'ItemPrototypes'
+            self.assertEqual({file.name for file in copied.iterdir()},
+                             {'TestMod_TestWeaponReplacement.cfg', 'UserPatch.cfg'})
+            self.assertEqual(warning.call_count, 2)
+
+    def test_installed_old_mod_replacement_conflict_blocks_without_deleting_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            export, target = root / 'export', root / 'mod'
+            incoming = export / 'GameLite' / 'Test.cfg'
+            incoming.parent.mkdir(parents=True)
+            incoming.write_text('new settings')
+            stale = target / 'GameLite' / 'GameData' / 'ItemPrototypes' / 'OldMod_TestWeaponReplacement.cfg'
+            stale.parent.mkdir(parents=True)
+            text = 'GunViper_PP : struct.begin {bpatch}\n   LocalizationSID = OldName\nstruct.end\n'
+            stale.write_text(text)
+            importer = runtime.Importer.__new__(runtime.Importer)
+            importer.base_dir = str(export)
+            importer.manifest = {'game_root': '/TestMod', 'replacement_weapon': 'GunViper_PP'}
+            importer.mod_content_folder = Mock(return_value=str(target))
+            importer.counts = {}
+            with self.assertRaisesRegex(RuntimeError, 'archive this old-mod CFG outside Content'):
+                importer.copy_game_data()
+            self.assertEqual(stale.read_text(), text)
+            self.assertFalse((target / 'GameLite' / 'Test.cfg').exists())
+            stale.write_text('GunOther : struct.begin {bpatch}\nstruct.end\n')
+            with patch.object(runtime, 'log'):
+                importer.copy_game_data()
+            self.assertTrue((target / 'GameLite' / 'Test.cfg').exists())
 
 
 class LocalizationArray(list):
@@ -1072,6 +1773,7 @@ class AnimationImportTests(unittest.TestCase):
 
     def make_importer(self):
         importer = runtime.Importer.__new__(runtime.Importer)
+        importer.manifest = {}
         importer.wanted = Mock(return_value=True)
         importer.skeleton = Mock(return_value=object())
         importer.counts = {}
@@ -1125,6 +1827,30 @@ class AnimationImportTests(unittest.TestCase):
         self.assertEqual(asset.values, values)
         importer.library.save_loaded_asset.assert_called_once_with(asset)
 
+    def test_inspect_reimport_restores_additive_settings_together(self):
+        importer, unreal, _ = self.make_importer()
+        importer.manifest = {'inspect': {'player': {'sequence': '/Test/inspect'}}}
+        values = dict(path='/Test/inspect', additive_anim_type='mesh', ref_pose_type='frame',
+                      ref_frame_index=0, ref_pose_seq=object())
+        asset = Properties(**values)
+        asset.set_editor_property = Mock(side_effect=AssertionError('Unsafe intermediate additive state'))
+        asset.set_editor_properties = Mock(wraps=asset.set_editor_properties)
+        importer.library.does_asset_exist.return_value = True
+        importer.library.load_asset.return_value = asset
+        native_import = importer.tools.import_asset_tasks
+
+        def reset_settings(tasks):
+            native_import(tasks)
+            asset.values.update(additive_anim_type='none', ref_pose_type='none', ref_pose_seq=None)
+
+        importer.tools.import_asset_tasks = reset_settings
+        with patch.object(runtime, 'unreal', unreal):
+            importer.import_animations([(r'C:\export\inspect.fbx', '/Test', 'inspect')], '/Game/Skeleton')
+        self.assertEqual(asset.values, values)
+        asset.set_editor_property.assert_not_called()
+        asset.set_editor_properties.assert_called_once()
+        importer.library.save_loaded_asset.assert_called_once_with(asset)
+
     def test_exported_overlay_recovers_lost_template_additive_settings(self):
         importer, unreal, _ = self.make_importer()
         unreal.AdditiveAnimationType = SimpleNamespace(AAT_NONE='none', AAT_LOCAL_SPACE_BASE='local')
@@ -1160,6 +1886,38 @@ class AnimationImportTests(unittest.TestCase):
         with patch.object(runtime, 'unreal', unreal):
             with self.assertRaisesRegex(RuntimeError, 'Could not save additive settings'):
                 importer.restore_additive_settings(asset, {'additive_anim_type': 'local'})
+
+    def test_additive_restore_sets_reference_after_other_properties(self):
+        importer, unreal, _ = self.make_importer()
+        reference = object()
+
+        class ResettingProperties(Properties):
+            def set_editor_property(self, key, value):
+                super().set_editor_property(key, value)
+                if key != 'ref_pose_seq':
+                    self.values['ref_pose_seq'] = None
+
+        asset = ResettingProperties(path='/Test/reload', ref_pose_seq=None,
+                                    ref_pose_type='skeleton', additive_anim_type='none')
+        settings = {'ref_pose_seq': reference, 'ref_pose_type': 'frame', 'additive_anim_type': 'local'}
+        with patch.object(runtime, 'unreal', unreal):
+            importer.restore_additive_settings(asset, settings)
+        self.assertIs(asset.get_editor_property('ref_pose_seq'), reference)
+        importer.library.save_loaded_asset.assert_called_once_with(asset)
+
+    def test_additive_restore_reports_failed_readback_without_saving(self):
+        importer, unreal, _ = self.make_importer()
+
+        class RejectingProperties(Properties):
+            def set_editor_property(self, key, value):
+                if key != 'ref_pose_seq':
+                    super().set_editor_property(key, value)
+
+        asset = RejectingProperties(path='/Test/reload', ref_pose_seq=None)
+        with patch.object(runtime, 'unreal', unreal):
+            with self.assertRaisesRegex(RuntimeError, 'Could not restore additive settings.*ref_pose_seq'):
+                importer.restore_additive_settings(asset, {'ref_pose_seq': object()})
+        importer.library.save_loaded_asset.assert_not_called()
 
     def test_unchanged_additive_settings_are_not_saved(self):
         importer, unreal, _ = self.make_importer()
@@ -1515,7 +2273,7 @@ class SetupRecoveryImportTests(unittest.TestCase):
         importer.plan = {'player_animations': [], 'weapon_animations': []}
         importer.counts = {}
         calls = Mock()
-        for name in ('configure_required_plugins', 'ensure_setup', 'copy_game_data',
+        for name in ('configure_required_plugins', 'ensure_setup', 'prepare_import_cache', 'commit_import_cache', 'copy_game_data',
                      'import_skeletal_mesh', 'apply_weapon_sockets',
                      'import_textures', 'import_ui_images', 'import_materials', 'import_static_meshes',
                      'import_animations', 'update_additive_playback', 'update_montages', 'import_localization',
@@ -1525,14 +2283,20 @@ class SetupRecoveryImportTests(unittest.TestCase):
             calls.attach_mock(method, name)
         with patch.object(runtime, 'log'):
             importer.run()
-        self.assertEqual([call[0] for call in calls.mock_calls[:5]],
-                         ['configure_required_plugins', 'ensure_setup', 'copy_game_data',
+        self.assertEqual([call[0] for call in calls.mock_calls[:6]],
+                         ['configure_required_plugins', 'ensure_setup', 'prepare_import_cache', 'copy_game_data',
                           'import_skeletal_mesh', 'apply_weapon_sockets'])
         calls.reset_mock()
         importer.configure_required_plugins.side_effect = RuntimeError('Missing framework')
         with patch.object(runtime, 'log'), self.assertRaisesRegex(RuntimeError, 'Missing framework'):
             importer.run()
         self.assertEqual([call[0] for call in calls.mock_calls], ['configure_required_plugins'])
+        importer.configure_required_plugins.side_effect = None
+        importer.update_montages.side_effect = RuntimeError('Montage update failed')
+        importer.commit_import_cache.reset_mock()
+        with patch.object(runtime, 'log'), self.assertRaisesRegex(RuntimeError, 'Montage update failed'):
+            importer.run()
+        importer.commit_import_cache.assert_not_called()
 
 
 def reload_entry(montage):
@@ -1583,12 +2347,14 @@ class CollectionSidTests(unittest.TestCase):
                 {'sid': 'EN_GLaunch_1', 'kind': 'grenade_launcher', 'source_sid': 'EN_GLaunch_1'}]),
             {'Ironsights_03': 'GunTRS_AttachSights'})
 
-    def test_permanent_structural_parts_get_independent_entries_and_preserve_existing_ones(self):
+    def test_permanent_structural_parts_get_complete_entries_and_repair_empty_legacy_entries(self):
         default = Struct(attach_animation=Struct(character=None, weapon=None),
                          detach_animation=Struct(character=None, weapon=None))
-        api = SimpleNamespace(AttachDetachAnimations=lambda: default.copy(), Name=Name)
+        api = SimpleNamespace(AttachDetachAnimations=lambda: default.copy(), Name=Name, log_warning=Mock())
         parts = [{'sid': 'GunGun_Stock', 'kind': 'stock', 'permanent': True},
-                 {'sid': 'GunGun_FoldingStock', 'kind': 'stock', 'permanent': True}]
+                 {'sid': 'GunGun_FoldingStock', 'kind': 'stock', 'permanent': True},
+                 {'sid': 'GunGun_ShortBarrel', 'kind': 'grip', 'permanent': True},
+                 {'sid': 'GunGun_SDBarrel', 'kind': 'silencer', 'permanent': True}]
         for empty in (False, True):
             with self.subTest(empty=empty):
                 importer, collection = self.make(attachments=parts)
@@ -1596,18 +2362,25 @@ class CollectionSidTests(unittest.TestCase):
                 internal = collection.get_editor_property('internal_animations')
                 existing = {} if empty else {
                     Name('TopRailViper'): attach_entry('MG_rail'),
-                    Name('GunGun_Stock'): attach_entry('MG_custom_stock')}
+                    Name('GunGun_Stock'): attach_entry('MG_custom_stock'),
+                    Name('GunGun_FoldingStock'): default.copy()}
                 internal.set_editor_property('attaching_by_sid', existing)
                 collection.set_editor_property('internal_animations', internal)
-                with patch.object(runtime, 'unreal', api):
+                generated = attach_entry('MG_structural_install')
+                with patch.object(runtime, 'unreal', api), patch.object(
+                        runtime.Importer, 'structural_attach_entry', create=True,
+                        return_value=generated) as factory:
                     self.assertTrue(importer.sync_collection_sids(collection, {'lines': []}))
                     self.assertFalse(importer.sync_collection_sids(collection, {'lines': []}))
+                factory.assert_called_once()
                 result = self.maps(collection)['attaching_by_sid']
                 self.assertEqual(set(result), set(existing) | {part['sid'] for part in parts})
                 for sid, value in existing.items():
-                    self.assertEqual(result[sid].export_text(), value.export_text())
-                for sid in {part['sid'] for part in parts} - set(existing):
-                    self.assertEqual(result[sid].export_text(), default.export_text())
+                    if sid != 'GunGun_FoldingStock':
+                        self.assertEqual(result[sid].export_text(), value.export_text())
+                for sid in {part['sid'] for part in parts} - (
+                        set(existing) - {'GunGun_FoldingStock'}):
+                    self.assertEqual(result[sid].export_text(), generated.export_text())
                     self.assertIsInstance(next(key for key in result if key == sid), Name)
                 importer.library.save_loaded_asset.assert_called_once_with(collection)
 
@@ -1617,7 +2390,9 @@ class CollectionSidTests(unittest.TestCase):
         before = collection.get_editor_property('internal_animations').export_text()
         importer.library.save_loaded_asset.return_value = False
         api = SimpleNamespace(AttachDetachAnimations=lambda: Struct(), Name=Name)
-        with patch.object(runtime, 'unreal', api):
+        with patch.object(runtime, 'unreal', api), patch.object(
+                runtime.Importer, 'structural_attach_entry', create=True,
+                return_value=attach_entry('MG_structural_install')):
             with self.assertRaisesRegex(RuntimeError, 'structural attachment bindings were restored'):
                 importer.sync_collection_sids(collection, {'lines': []})
         self.assertEqual(collection.get_editor_property('internal_animations').export_text(), before)
@@ -1627,6 +2402,39 @@ class CollectionSidTests(unittest.TestCase):
                 importer.sync_collection_sids(collection, {'lines': []})
         importer.library.save_loaded_asset.assert_not_called()
         self.assertEqual(collection.get_editor_property('internal_animations').export_text(), before)
+
+    def test_partial_authored_structural_pair_is_not_silently_overwritten(self):
+        partial = Struct(attach_animation=Struct(character='MG_custom', weapon=None))
+        importer, collection = self.make(
+            attaching={Name('GunGun_Stock'): partial},
+            attachments=[{'sid': 'GunGun_Stock', 'kind': 'stock', 'permanent': True}])
+        before = collection.get_editor_property('internal_animations').export_text()
+        with self.assertRaisesRegex(RuntimeError, 'both character and weapon'):
+            importer.sync_collection_sids(collection, {'lines': []})
+        self.assertEqual(collection.get_editor_property('internal_animations').export_text(), before)
+        importer.library.save_loaded_asset.assert_not_called()
+
+    def test_structural_bindings_preserve_string_keyed_entries_without_duplicate_name_keys(self):
+        class NativeName(str):
+            def __hash__(self):
+                return super().__hash__() ^ 1
+
+        custom = attach_entry('MG_custom')
+        importer, collection = self.make(attaching={
+            'ProbeCustom': custom,
+            'ProbeStock': Struct(attach_animation=Struct(character=None, weapon=None))},
+            attachments=[
+            {'sid': sid, 'kind': 'stock', 'permanent': True}
+            for sid in ('ProbeBarrel', 'ProbeCustom', 'ProbeStock')])
+        importer.manifest['magazines'] = []
+        with patch.object(runtime, 'unreal', SimpleNamespace(Name=NativeName)), patch.object(
+                runtime.Importer, 'structural_attach_entry',
+                return_value=attach_entry('MG_install')):
+            self.assertTrue(importer.sync_collection_sids(collection, {'lines': []}))
+        result = self.maps(collection)['attaching_by_sid']
+        self.assertEqual(len(result), 3)
+        self.assertEqual(result['ProbeCustom'].export_text(), custom.export_text())
+        self.assertEqual(result['ProbeStock'].export_text(), attach_entry('MG_install').export_text())
 
     def test_existing_shared_magazine_sid_replaces_donor_in_all_collection_maps(self):
         source = {

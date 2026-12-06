@@ -6,12 +6,19 @@ only through its import table, and every import is spelled by FNames in the name
 for the names of the mod's renamed copies therefore re-points the montage while its slot, sections and notifies
 (in the export data) are left untouched.
 
-Only the header changes size, so every absolute offset behind the name table is shifted by the size difference.
+Reference renaming changes only the header size; absolute offsets shift by the name-table size difference.
+MontageTiming separately edits verified tagged timing fields without resizing the package. It preserves
+sequence references, slots, section links, notify payloads and positive native playback rates, reflowing
+contiguous full-clip segments when selected sequence durations change.
+Opt-in StageTimeMap ranges support nonuniform stage-aware timing; missing or ambiguous event ownership raises
+PatchError. Length-only callers retain proportional retiming. Stage maps must refer to the original clip timeline.
 Written for the package layout of this ZoneKit (UE 5.5, FileVersionUE5 1013, single-file editor saves, no
 PKG_FilterEditorOnly). Anything else raises PatchError instead of guessing, and nothing is written unless
 verification of the patched bytes succeeds. Pure Python: no unreal or bpy imports.
 """
 
+import hashlib
+import math
 import os
 import shutil
 import stat
@@ -230,9 +237,11 @@ class Package:
             class_package, _n1 = reader.i32(), reader.i32()
             class_name, _n2 = reader.i32(), reader.i32()
             outer = reader.i32()
-            object_name, _n3 = reader.i32(), reader.i32()
+            object_name, number = reader.i32(), reader.i32()
+            # FName stores its numeric suffix separately, with zero meaning no suffix.
+            name = self.names[object_name] + (f'_{number - 1}' if number else '')
             self.imports.append({'class': self.names[class_name], 'outer': outer,
-                                 'name': self.names[object_name], 'name_index': object_name})
+                                 'name': name, 'name_index': object_name})
         count = self.value('export_count')
         start = self.value('export_offset')
         end = self.value('depends_offset')
@@ -346,6 +355,351 @@ def patch_file(path, mapping, backup_dir=None, write=True):
         with open(path, 'wb') as handle:
             handle.write(patched)
     return changed
+
+
+class StageTimeMap:
+    """Explicit sequence-local second ranges; package edits also require the original bytes' SHA-256."""
+
+    TOLERANCE = 0.0001
+
+    def __init__(self, source_length, target_length, stages, *, source_package_digest=None):
+        if any(not self.finite(value) or value <= 0 for value in (source_length, target_length)):
+            raise PatchError('Stage timing requires finite positive source and target durations')
+        if not isinstance(stages, (list, tuple)) or not stages:
+            raise PatchError('Stage timing requires explicit source-stage ranges')
+        self.source_length, self.target_length = source_length, target_length
+        self.source_package_digest = source_package_digest
+        ranges, names = [], set()
+        for stage in stages:
+            if not isinstance(stage, dict) or set(stage) != {'stage', 'source', 'target'}:
+                raise PatchError('Each stage timing range requires stage, source and target fields')
+            name = stage['stage']
+            if not isinstance(name, str) or not name.strip() or name in names:
+                raise PatchError('Stage timing requires distinct nonempty stage identifiers')
+            source = self.range(stage['source'], source_length)
+            target = self.range(stage['target'], target_length)
+            if ranges:
+                _previous_name, previous_source, previous_target = ranges[-1]
+                if source[0] < previous_source[1] - self.TOLERANCE:
+                    raise PatchError('Source stage ranges overlap or are out of order')
+                if (target[0] < previous_target[0] - self.TOLERANCE
+                        or target[1] < previous_target[1] - self.TOLERANCE):
+                    raise PatchError('Target stage ranges are out of order')
+            ranges.append((name, source, target))
+            names.add(name)
+        self.stages = tuple(ranges)
+
+    @staticmethod
+    def finite(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        try:
+            return math.isfinite(value)
+        except OverflowError:
+            return False
+
+    @classmethod
+    def range(cls, value, length):
+        if (not isinstance(value, (list, tuple)) or len(value) != 2
+                or not all(cls.finite(point) for point in value)
+                or not 0 <= value[0] < value[1] <= length + cls.TOLERANCE):
+            raise PatchError('Stage timing range must be finite, increasing and inside its sequence')
+        return tuple(value)
+
+    def map_time(self, time):
+        if not self.finite(time):
+            raise PatchError('Source event time must be finite')
+        matches = []
+        for name, source, target in self.stages:
+            if source[0] - self.TOLERANCE <= time <= source[1] + self.TOLERANCE:
+                fraction = min(1.0, max(0.0, (time - source[0]) / (source[1] - source[0])))
+                matches.append((name, target[0] + fraction * (target[1] - target[0])))
+        if not matches:
+            raise PatchError(f'Source event time {time:g}s is unmapped; source-stage provenance is required')
+        if any(not math.isclose(value, matches[0][1], rel_tol=0, abs_tol=self.TOLERANCE)
+               for _name, value in matches[1:]):
+            raise PatchError(f'Source event time {time:g}s has ambiguous stage ownership: ' +
+                             ', '.join(name for name, _value in matches))
+        return matches[0][1]
+
+
+class MontageTiming:
+    """Timing-only edits for contiguous, full-clip, single-slot montages with absolute links."""
+
+    STRUCTS = {'AnimTrack', 'AnimLinkableElement'}
+    ARRAYS = {'CompositeSection', 'SlotAnimationTrack', 'AnimSegment', 'AnimNotifyEvent'}
+
+    def __init__(self, data):
+        self.package = Package(data)
+        if self.package.ue5 != 1013:
+            raise PatchError('Montage timing requires the verified UE5 1013 tagged-property layout')
+        self.data = self.package.data
+        exports = []
+        for index, entry in enumerate(self.package.exports):
+            reference = struct.unpack_from('<i', self.data,
+                                         self.package.export_start + index * self.package.export_size)[0]
+            if reference < -len(self.package.imports):
+                raise PatchError('Invalid montage class reference')
+            if reference < 0 and self.package.imports[-reference - 1]['name'] == 'AnimMontage':
+                exports.append(entry)
+        if len(exports) != 1:
+            raise PatchError('Expected exactly one AnimMontage export')
+        entry = exports[0]
+        start, end = entry['offset'], entry['offset'] + entry['size']
+        if not 0 <= start < end <= len(self.data) or self.data[start] != 0:
+            raise PatchError('Unsupported montage export prefix or bounds')
+        self.root, _end = self.properties(start + 1, end)
+        self.length = self.scalar(self.root, 'SequenceLength', 'FloatProperty')
+        if not math.isfinite(self.length) or self.length <= 0:
+            raise PatchError('Montage must have a finite positive length')
+        tracks = self.children(self.root, 'SlotAnimTracks', 'ArrayProperty')
+        if len(tracks) != 1:
+            raise PatchError('Montage retiming requires exactly one slot')
+        self.segments = self.children(self.children(tracks[0], 'AnimTrack', 'StructProperty'),
+                                      'AnimSegments', 'ArrayProperty')
+        if not self.segments:
+            raise PatchError('Montage retiming requires animation segments')
+        self.starts, self.lengths, self.rates, self.durations = [], [], [], []
+        elapsed = 0
+        for segment in self.segments:
+            length = self.scalar(segment, 'AnimEndTime', 'FloatProperty')
+            if length <= 0:
+                raise PatchError('Montage segment must have positive duration')
+            rate = self.scalar(segment, 'AnimPlayRate', 'FloatProperty')
+            if rate <= 0:
+                raise PatchError('Montage segment requires a positive playback rate')
+            for name, expected, kind in (
+                    ('StartPos', elapsed, 'FloatProperty'), ('AnimStartTime', 0, 'FloatProperty'),
+                    ('LoopingCount', 1, 'IntProperty')):
+                if not math.isclose(self.scalar(segment, name, kind), expected, rel_tol=0, abs_tol=0.0001):
+                    raise PatchError(f'Unsupported cropped, gapped, looping or rate-scaled montage segment: {name}')
+            cached = self.scalar(segment, 'CachedPlayLength', 'FloatProperty')
+            if not any(math.isclose(cached, value, rel_tol=0, abs_tol=0.0001) for value in (0, length)):
+                raise PatchError('Unsupported cached montage segment length')
+            self.starts.append(self.scalar(segment, 'StartPos', 'FloatProperty'))
+            self.lengths.append(length)
+            self.rates.append(rate)
+            self.durations.append(length / rate)
+            elapsed += length / rate
+        if not math.isclose(elapsed, self.length, rel_tol=0, abs_tol=0.0001):
+            raise PatchError('Montage length differs from its contiguous segments')
+        if 'RateScale' in self.root and not math.isclose(
+                self.scalar(self.root, 'RateScale', 'FloatProperty'), 1, rel_tol=0, abs_tol=0.0001):
+            raise PatchError('Montage retiming requires a unit playback rate')
+        if any(name in self.root for name in ('TimeStretchCurve', 'BranchingPointMarkers')):
+            raise PatchError('Time-stretched or branching-point montages are not supported')
+        self.times = [self.field(self.root, 'SequenceLength', 'FloatProperty')]
+        for segment in self.segments:
+            self.times.extend(self.field(segment, name, 'FloatProperty')
+                              for name in ('StartPos', 'AnimEndTime', 'CachedPlayLength'))
+        self.links, self.events = [], []
+        for section in self.children(self.root, 'CompositeSections', 'ArrayProperty'):
+            self.link_times(section)
+        events = self.children(self.root, 'Notifies', 'ArrayProperty') if 'Notifies' in self.root else []
+        for event in events:
+            if 'MontageTickType' in event and self.scalar(event, 'MontageTickType', 'ByteProperty') != \
+                    'EMontageNotifyTickType::Queued':
+                raise PatchError('Branching-point notify retiming is not supported')
+            self.link_times(event)
+            end = self.children(event, 'EndLink', 'StructProperty')
+            duration = self.scalar(event, 'Duration', 'FloatProperty')
+            if duration < 0:
+                raise PatchError('Negative notify duration')
+            if duration:
+                self.link_times(end)
+                if not math.isclose(
+                        self.scalar(end, 'LinkValue', 'FloatProperty') -
+                        self.scalar(event, 'LinkValue', 'FloatProperty'), duration, rel_tol=0, abs_tol=0.0001):
+                    raise PatchError('Notify duration differs from its linked endpoints')
+            # Instant notifies can retain stale, unlinked EndLink caches; they are not an event endpoint.
+            self.events.append((event, end))
+            self.times.append(self.field(event, 'Duration', 'FloatProperty'))
+
+    def fname(self, position):
+        if position < 0 or position + 8 > len(self.data):
+            raise PatchError('Truncated property name')
+        index, number = struct.unpack_from('<ii', self.data, position)
+        if not 0 <= index < len(self.package.names) or number:
+            raise PatchError('Unsupported property name')
+        return self.package.names[index]
+
+    def type_name(self, position, depth=0):
+        if depth > 8 or position + 12 > len(self.data):
+            raise PatchError('Invalid property type tree')
+        name = self.fname(position)
+        count = struct.unpack_from('<i', self.data, position + 8)[0]
+        if not 0 <= count <= 8:
+            raise PatchError('Invalid property type parameters')
+        position += 12
+        parameters = []
+        for _index in range(count):
+            parameter, position = self.type_name(position, depth + 1)
+            parameters.append(parameter)
+        return (name, parameters), position
+
+    def properties(self, start, end):
+        result, position = {}, start
+        while position + 8 <= end:
+            name = self.fname(position)
+            if name == 'None':
+                return result, position + 8
+            kind, cursor = self.type_name(position + 8)
+            if cursor + 5 > end:
+                raise PatchError('Truncated property tag')
+            size, flags = struct.unpack_from('<iB', self.data, cursor)
+            value = cursor + 5 + (4 if flags & 1 else 0) + (16 if flags & 2 else 0)
+            if flags & ~27 or size < 0 or value + size > end or name in result:
+                raise PatchError(f'Unsupported property tag: {name}')
+            field = {'kind': kind[0], 'offset': value, 'size': size}
+            result[name] = field
+            parameters = kind[1]
+            if kind[0] == 'StructProperty' and parameters and parameters[0][0] in self.STRUCTS:
+                field['children'], stop = self.properties(value, value + size)
+                if stop != value + size:
+                    raise PatchError(f'Unexpected trailing struct data: {name}')
+            elif (kind[0] == 'ArrayProperty' and parameters and parameters[0][0] == 'StructProperty'
+                  and parameters[0][1] and parameters[0][1][0][0] in self.ARRAYS):
+                if size < 4:
+                    raise PatchError('Truncated timing array')
+                count = struct.unpack_from('<i', self.data, value)[0]
+                if not 0 <= count <= size // 8:
+                    raise PatchError('Invalid timing array count')
+                children, cursor = [], value + 4
+                for _index in range(count):
+                    child, cursor = self.properties(cursor, value + size)
+                    children.append(child)
+                if cursor != value + size:
+                    raise PatchError(f'Unexpected trailing array data: {name}')
+                field['children'] = children
+            position = value + size
+        raise PatchError('Unterminated property stream')
+
+    @staticmethod
+    def field(properties, name, kind):
+        field = properties.get(name)
+        if field is None or field['kind'] != kind:
+            raise PatchError(f'Missing or unsupported montage timing property: {name}')
+        return field
+
+    def children(self, properties, name, kind):
+        field = self.field(properties, name, kind)
+        if 'children' not in field:
+            raise PatchError(f'Unsupported montage timing container: {name}')
+        return field['children']
+
+    def scalar(self, properties, name, kind):
+        field = self.field(properties, name, kind)
+        expected = 8 if kind in ('NameProperty', 'ByteProperty') else 4
+        if field['size'] != expected:
+            raise PatchError(f'Unsupported montage timing scalar size: {name}')
+        if kind in ('NameProperty', 'ByteProperty'):
+            return self.fname(field['offset'])
+        value = struct.unpack_from('<f' if kind == 'FloatProperty' else '<i', self.data, field['offset'])[0]
+        if not math.isfinite(value):
+            raise PatchError(f'Non-finite montage timing value: {name}')
+        return value
+
+    def link_times(self, properties):
+        for name in ('LinkMethod', 'CachedLinkMethod'):
+            if self.scalar(properties, name, 'ByteProperty') != 'EAnimLinkMethod::Absolute':
+                raise PatchError('Only absolute montage timing links are supported')
+        index = self.scalar(properties, 'SegmentIndex', 'IntProperty')
+        if not 0 <= index < len(self.segments) or self.scalar(properties, 'SlotIndex', 'IntProperty') != 0:
+            raise PatchError('Unsupported montage timing segment/slot link')
+        for name, expected in (('SegmentBeginTime', self.starts[index]), ('SegmentLength', self.durations[index])):
+            if not math.isclose(self.scalar(properties, name, 'FloatProperty'), expected,
+                                rel_tol=0, abs_tol=0.0001):
+                raise PatchError(f'Unsupported montage timing link: {name}')
+        time = self.scalar(properties, 'LinkValue', 'FloatProperty')
+        if not self.starts[index] - 0.0001 <= time <= self.starts[index] + self.durations[index] + 0.0001:
+            raise PatchError('Montage timing link is outside the clip')
+        self.links.append((properties, index))
+        for name in ('SegmentBeginTime', 'SegmentLength', 'LinkValue'):
+            self.times.append(self.field(properties, name, 'FloatProperty'))
+
+    def reference_paths(self):
+        paths = []
+        for segment in self.segments:
+            reference = self.scalar(segment, 'AnimReference', 'ObjectProperty')
+            if not -len(self.package.imports) <= reference < 0:
+                raise PatchError('Unsupported montage sequence reference')
+            entry = self.package.imports[-reference - 1]
+            if not -len(self.package.imports) <= entry['outer'] < 0:
+                raise PatchError('Unsupported montage sequence package')
+            paths.append(self.package.imports[-entry['outer'] - 1]['name'])
+        return paths
+
+    def retime(self, lengths, *, stage_maps=None):
+        """Use proportional timing unless explicit maps are supplied for every native clip."""
+        if isinstance(lengths, (int, float)):
+            lengths = [lengths]
+        if len(lengths) != len(self.segments) or any(not math.isfinite(value) or value <= 0 for value in lengths):
+            raise PatchError('Every new segment length must be finite and positive')
+        if stage_maps is not None:
+            if (not isinstance(stage_maps, (list, tuple)) or len(stage_maps) != len(self.segments)
+                    or any(not isinstance(mapping, StageTimeMap) for mapping in stage_maps)):
+                raise PatchError('Stage-aware retiming requires an explicit map for every native clip')
+            source_package_digest = hashlib.sha256(self.data).hexdigest()
+            for index, mapping in enumerate(stage_maps):
+                if not math.isclose(mapping.source_length, self.lengths[index], rel_tol=0, abs_tol=0.0001):
+                    raise PatchError('Stage timing source duration differs from the original native clip')
+                if not math.isclose(mapping.target_length, lengths[index], rel_tol=0, abs_tol=0.0001):
+                    raise PatchError('Stage timing target duration differs from the generated clip')
+                if mapping.source_package_digest != source_package_digest:
+                    raise PatchError('Stage timing requires the verified original source package fingerprint')
+        starts, elapsed = [], 0
+        for length, rate in zip(lengths, self.rates):
+            starts.append(elapsed)
+            elapsed += length / rate
+        output = bytearray(self.data)
+
+        def write(properties, name, value):
+            field = self.field(properties, name, 'FloatProperty')
+            if field['size'] != 4 or not math.isfinite(value):
+                raise PatchError('Non-finite retimed montage value')
+            struct.pack_into('<f', output, field['offset'], value)
+
+        def mapped(properties):
+            index = self.scalar(properties, 'SegmentIndex', 'IntProperty')
+            if stage_maps is not None:
+                source_time = (self.scalar(properties, 'LinkValue', 'FloatProperty') -
+                               self.starts[index]) * self.rates[index]
+                return starts[index] + stage_maps[index].map_time(source_time) / self.rates[index]
+            return (starts[index] + (self.scalar(properties, 'LinkValue', 'FloatProperty') - self.starts[index]) *
+                    lengths[index] / self.lengths[index])
+
+        if stage_maps is not None:
+            sections = self.children(self.root, 'CompositeSections', 'ArrayProperty')
+            section_times = [mapped(section) for section in sections]
+            if any(right < left - StageTimeMap.TOLERANCE
+                   for left, right in zip(section_times, section_times[1:])):
+                raise PatchError('Stage mapping reverses montage section order; resolve its event timing')
+        write(self.root, 'SequenceLength', elapsed)
+        for index, segment in enumerate(self.segments):
+            write(segment, 'StartPos', starts[index])
+            write(segment, 'AnimEndTime', lengths[index])
+            if self.scalar(segment, 'CachedPlayLength', 'FloatProperty'):
+                write(segment, 'CachedPlayLength', lengths[index])
+        for properties, index in self.links:
+            write(properties, 'SegmentBeginTime', starts[index])
+            write(properties, 'SegmentLength', lengths[index] / self.rates[index])
+            write(properties, 'LinkValue', mapped(properties))
+        for event, end in self.events:
+            if self.scalar(event, 'Duration', 'FloatProperty'):
+                duration = mapped(end) - mapped(event)
+                if duration <= 0:
+                    raise PatchError('Stage mapping reverses or collapses a notify state; resolve its event timing')
+                write(event, 'Duration', duration)
+        result = bytes(output)
+        after = MontageTiming(result)
+        if not math.isclose(after.length, elapsed, rel_tol=0, abs_tol=0.0001):
+            raise PatchError('Retimed montage length did not read back')
+        return result
+
+    def time_values(self):
+        caches = {self.field(segment, 'CachedPlayLength', 'FloatProperty')['offset'] for segment in self.segments}
+        return tuple(struct.unpack_from('<f', self.data, field['offset'])[0]
+                     for field in self.times if field['offset'] not in caches)
 
 
 def describe(path):

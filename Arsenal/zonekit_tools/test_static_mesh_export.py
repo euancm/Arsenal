@@ -3,10 +3,13 @@ blender --background --factory-startup --python-exit-code 1 --python test_static
 """
 import os
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
@@ -29,7 +32,9 @@ class WorldMeshTests(unittest.TestCase):
         for obj in self.objects:
             data = obj.data
             bpy.data.objects.remove(obj, do_unlink=True)
-            if data is not None:
+            if isinstance(data, bpy.types.Armature):
+                bpy.data.armatures.remove(data)
+            elif data is not None:
                 bpy.data.meshes.remove(data)
         bpy.data.scenes.remove(self.scene)
 
@@ -80,6 +85,77 @@ class WorldMeshTests(unittest.TestCase):
             self.assertNotIn(meshes.WORLD_PREFIX + obj.name, labels)
         self.assertTrue({'Bullet', 'Shell'} <= labels)
 
+    def test_collision_reports_both_objects_even_when_their_geometry_is_different(self):
+        self.mesh('custom', ['Weapon', 'Bullet', 'Shell'])
+        magazine = self.mesh('SM_smg_vip_mag_full', ['Magazine'])
+        ammunition = self.mesh('SM_smg_vip_mag_full.002', ['Bullet', 'Shell'])
+        with self.assertRaises(ValueError) as raised:
+            meshes.plan_static_meshes(self.rig, self.joints, 'pistol', r'C:\export', self.scene)
+        message = str(raised.exception)
+        self.assertIn(f'"{magazine.name}"', message)
+        self.assertIn(f'"{ammunition.name}"', message)
+        self.assertIn('SM_wpn_custom_SM_smg_vip_mag_full', message)
+        ammunition.name = 'Viper_ammunition'
+        _name, plan = meshes.plan_static_meshes(self.rig, self.joints, 'pistol', r'C:\export', self.scene)
+        self.assertIn(ammunition.name, [label for label, _stem, _path in plan])
+
+    def test_plan_rejects_weighted_main_parts_without_owned_faces(self):
+        main = self.mesh('custom', ['Weapon', 'Bullet', 'Shell'])
+        main.vertex_groups['Bullet'].add([6, 7, 8], 1.0, 'REPLACE')
+        main.vertex_groups['Shell'].add([6, 7, 8], 0.25, 'REPLACE')
+        with self.assertRaises(ValueError) as raised:
+            meshes.plan_static_meshes(self.rig, self.joints, 'pistol', r'C:\export', self.scene)
+        message = str(raised.exception)
+        for label in ('custom', 'Shell', 'jnt_bullet_shell', 'no faces'):
+            self.assertIn(label, message)
+        main.vertex_groups['Bullet'].remove([6, 7, 8])
+        _name, plan = meshes.plan_static_meshes(self.rig, self.joints, 'pistol', r'C:\export', self.scene)
+        self.assertIn('Shell', [label for label, _stem, _path in plan])
+
+    def test_plan_rejects_parts_weighted_only_on_loose_vertices(self):
+        main = self.mesh('custom', ['Weapon'])
+        main.data.vertices.add(1)
+        main.vertex_groups.new(name='Shell').add([3], 1.0, 'REPLACE')
+        with self.assertRaisesRegex(ValueError, 'jnt_bullet_shell'):
+            meshes.plan_static_meshes(self.rig, self.joints, 'pistol', r'C:\export', self.scene)
+
+    def test_zero_weight_assignments_do_not_create_face_parts(self):
+        main = self.mesh('custom', ['Weapon', 'Shell'])
+        main.vertex_groups['Shell'].add([3, 4, 5], 0.0, 'REPLACE')
+        source = bmesh.new()
+        try:
+            source.from_mesh(main.data)
+            self.assertEqual(meshes.face_bones(source, main, self.joints), {0: 'Weapon'})
+        finally:
+            source.free()
+
+    def test_importer_rejects_partial_static_exports_without_overwriting_outputs(self):
+        from stalker2_arsenal import export_unreal
+
+        with tempfile.TemporaryDirectory() as folder:
+            present = Path(folder, 'offset.FBX')
+            present.touch()
+            missing = Path(folder, 'bullet_shell.FBX')
+            script = Path(folder, 'import_test.py')
+            script.write_text('previous importer', encoding='utf-8')
+            plan = [('Weapon', 'offset', str(present)), ('Shell', 'bullet_shell', str(missing))]
+            context = SimpleNamespace(scene=SimpleNamespace(
+                arsenal_export=SimpleNamespace(output_folder=folder, unreal_mount='TestMod'),
+                arsenal_cfg=SimpleNamespace(setup_template='TemplatePistol')))
+            with patch.object(export_unreal.animation_export, '_build_static_plan',
+                              return_value=(self.rig, None, self.joints, plan)), \
+                    patch.object(export_unreal.static_mesh, 'plan_static_meshes',
+                                 return_value=('test', plan)), \
+                    patch.object(export_unreal.animation_export, 'weapon_name', return_value='test'), \
+                    patch.object(export_unreal, 'find_animation_files', side_effect=AssertionError(
+                        'Missing static FBXs must block animation discovery')) as animations:
+                with self.assertRaisesRegex(RuntimeError, 'bullet_shell.FBX'):
+                    export_unreal.write_unreal_import(context)
+            animations.assert_not_called()
+            self.assertEqual(script.read_text(encoding='utf-8'), 'previous importer')
+            self.assertEqual(sorted(path.name for path in Path(folder).iterdir()),
+                             ['import_test.py', 'offset.FBX'])
+
     def test_world_geometry_removes_embedded_bullets_and_shells(self):
         main = self.mesh('custom', ['Weapon', 'Bullet', 'Shell'])
         bone = SimpleNamespace(head_local=Vector((0, 0, 0)))
@@ -116,13 +192,102 @@ class WorldMeshTests(unittest.TestCase):
                 patch.object(meshes, 'extract_whole', return_value=(part, [])) as extract, \
                 patch.object(meshes, 'world_reference', return_value={}), \
                 patch.object(meshes, 'create_part_object', side_effect=temporary), \
-                patch.object(meshes, 'write_static_mesh'):
+                patch.object(meshes, 'write_static_mesh'), \
+                patch('stalker2_arsenal.animation_cache.mesh_data', return_value='geometry'), \
+                patch('stalker2_arsenal.animation_cache.AssetCache') as cache:
+            cache.return_value.is_current.return_value = False
             written, skipped = meshes.export_static_meshes(
                 context, rig, self.rig, self.joints, 'pistol', 'C:\\export')
         self.assertEqual(len(written), 8)
         self.assertEqual(skipped, [])
         world_calls = [call for call in extract.call_args_list if len(call.args) == 5]
         self.assertEqual([call.args[2].name for call in world_calls], ['custom', 'mag_full'])
+
+    def test_mesh_fingerprint_tracks_geometry_uvs_and_materials(self):
+        from stalker2_arsenal.animation_cache import mesh_data
+        obj = self.mesh('fingerprint', ['Weapon'])
+        bpy.context.scene.collection.objects.link(obj)
+        first = mesh_data(bpy.context, obj)
+        obj.data.vertices[0].co.x += 0.5
+        obj.data.update()
+        self.assertNotEqual(first, mesh_data(bpy.context, obj))
+        uv = obj.data.uv_layers.new(name='UVMap')
+        before = mesh_data(bpy.context, obj)
+        uv.data[0].uv = (0.25, 0.75)
+        obj.data.update()
+        self.assertNotEqual(before, mesh_data(bpy.context, obj))
+        material = bpy.data.materials.new('FingerprintMaterial')
+        try:
+            obj.data.materials.append(material)
+            before = mesh_data(bpy.context, obj)
+            material.diffuse_color = (0.1, 0.2, 0.3, 1.0)
+            self.assertNotEqual(before, mesh_data(bpy.context, obj))
+        finally:
+            obj.data.materials.clear()
+            bpy.data.materials.remove(material)
+
+    def test_skeleton_cache_checks_donor_and_force_before_import(self):
+        from stalker2_arsenal import export_skeleton
+        from stalker2_arsenal.animation_cache import AssetCache, asset_code_data
+        with tempfile.TemporaryDirectory() as folder:
+            donor = os.path.join(folder, 'donor.fbx')
+            target = os.path.join(folder, 'SK_cached.fbx')
+            Path(donor).write_bytes(b'donor')
+            Path(target).write_bytes(b'exported')
+            settings = SimpleNamespace(output_folder=folder, reexport_all=False)
+            scene = SimpleNamespace(arsenal_export=settings, unit_settings=SimpleNamespace(scale_length=1.0),
+                                    objects=[])
+            context = SimpleNamespace(scene=scene, view_layer=SimpleNamespace(
+                objects=SimpleNamespace(active=None)))
+            cache = AssetCache(folder)
+            key = os.path.normcase(os.path.abspath(target))
+            payload = ['cached', asset_code_data('export_skeleton', 'import_weapon', 'stalker2_animation_importer')]
+            cache.record(key, (donor,), payload)
+            cache.save()
+            with patch.object(export_skeleton, 'plan_skeleton', return_value=(donor, target, 'cached')), \
+                    patch.object(export_skeleton.import_weapon, '_import', side_effect=RuntimeError('import reached')) as load:
+                self.assertEqual(export_skeleton.export_weapon_skeleton(context), target)
+                load.assert_not_called()
+                settings.reexport_all = True
+                with self.assertRaisesRegex(RuntimeError, 'import reached'):
+                    export_skeleton.export_weapon_skeleton(context)
+                settings.reexport_all = False
+                Path(donor).write_bytes(b'changed donor')
+                with self.assertRaisesRegex(RuntimeError, 'import reached'):
+                    export_skeleton.export_weapon_skeleton(context)
+
+    def test_static_fbx_cache_keeps_files_and_reexports_changed_or_missing_geometry(self):
+        original = bpy.context.window.scene
+        bpy.context.window.scene = self.scene
+        self.addCleanup(setattr, bpy.context.window, 'scene', original)
+        bpy.ops.object.armature_add()
+        rig = bpy.context.object
+        self.objects.append(rig)
+        bpy.ops.object.mode_set(mode='EDIT')
+        rig.data.edit_bones[0].name = 'Weapon'
+        bpy.ops.object.mode_set(mode='OBJECT')
+        self.rig = rig
+        obj = self.mesh('cached_weapon', ['Weapon'])
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(meshes, 'world_reference', return_value=None), \
+                patch.object(meshes, 'write_static_mesh', wraps=meshes.write_static_mesh) as write:
+            first, skipped = meshes.export_static_meshes(
+                bpy.context, rig, rig, {'Weapon': 'jnt_offset'}, 'pistol', folder)
+            self.assertEqual(skipped, [])
+            self.assertEqual(write.call_count, 2)
+            stamps = {path: os.stat(path).st_mtime_ns for path in first}
+            second, skipped = meshes.export_static_meshes(
+                bpy.context, rig, rig, {'Weapon': 'jnt_offset'}, 'pistol', folder)
+            self.assertEqual(first, second)
+            self.assertEqual(write.call_count, 2)
+            self.assertEqual(stamps, {path: os.stat(path).st_mtime_ns for path in second})
+            os.remove(first[0])
+            meshes.export_static_meshes(bpy.context, rig, rig, {'Weapon': 'jnt_offset'}, 'pistol', folder)
+            self.assertEqual(write.call_count, 3)
+            obj.data.vertices[0].co.x += 0.5
+            obj.data.update()
+            meshes.export_static_meshes(bpy.context, rig, rig, {'Weapon': 'jnt_offset'}, 'pistol', folder)
+            self.assertEqual(write.call_count, 5)
 
 
     def test_world_magazine_socket_reconstructs_bone_local_mesh_at_rest(self):

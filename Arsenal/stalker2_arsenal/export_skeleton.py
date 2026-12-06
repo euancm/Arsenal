@@ -35,6 +35,13 @@ def export_weapon_skeleton(context):
     """Write SK_<new weapon>.FBX: the donor skeleton and its placeholder mesh under the new name."""
     donor_path, target, new_name = plan_skeleton(context)
     scene = context.scene
+    from .animation_cache import AssetCache, asset_code_data
+    cache = AssetCache(bpy.path.abspath(scene.arsenal_export.output_folder).strip())
+    key = os.path.normcase(os.path.abspath(target))
+    payload = [new_name, asset_code_data('export_skeleton', 'import_weapon', 'stalker2_animation_importer')]
+    if not scene.arsenal_export.reexport_all and cache.is_current(key, (donor_path,), payload):
+        print(f'[Arsenal export] {new_name} skeleton: unchanged, kept the existing FBX')
+        return target
     saved_scale = scene.unit_settings.scale_length
     active = context.view_layer.objects.active
     selected = [obj for obj in scene.objects if obj.select_get()]
@@ -99,4 +106,6 @@ def export_weapon_skeleton(context):
         for obj in scene.objects:
             obj.select_set(obj in selected)
         context.view_layer.objects.active = active
+    cache.record(key, (donor_path,), payload)
+    cache.save()
     return target

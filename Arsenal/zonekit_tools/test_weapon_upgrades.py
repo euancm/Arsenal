@@ -64,6 +64,75 @@ class UpgradeTests(unittest.TestCase):
         for sid in PRESETS['TemplatePistol']['upgrades']:
             self.assertIn('= ' + sid, weapon_cfg.general_setup(self.info))
 
+    def test_custom_exclusions_are_exported_in_both_directions_without_editing_source(self):
+        items = self.custom()
+        items.clear()
+        first, second = items.add(), items.add()
+        first.name, second.name = 'ShortBarrel', 'RailedHandguard'
+        first.template_sid = second.template_sid = 'GunUDP_Upgrade_Attachment_Laser'
+        second.blocking = 'ShortBarrel'
+        rows = {row['settings'].name: row for row in weapon_upgrades.collect(self.info)}
+        self.assertEqual(rows['ShortBarrel']['values']['blocking'], ['RailedHandguard'])
+        self.assertEqual(rows['RailedHandguard']['values']['blocking'], ['ShortBarrel'])
+        self.assertEqual(first.blocking, '')
+        self.assertEqual(second.blocking, 'ShortBarrel')
+        text = next(value for key, value in weapon_upgrades.files(self.info).items()
+                    if key.endswith('UpgradePrototypes.cfg'))
+        self.assertIn('[0] = GunTest_Upgrade_RailedHandguard', text)
+        self.assertIn('[0] = GunTest_Upgrade_ShortBarrel', text)
+        first.required = 'RailedHandguard'
+        with self.assertRaisesRegex(RuntimeError, 'requires an upgrade it also blocks'):
+            weapon_upgrades.collect(self.info)
+
+    def test_swappable_upgrades_export_reciprocal_relationships_without_changing_settings(self):
+        items = self.custom()
+        items.clear()
+        first, second = items.add(), items.add()
+        first.name, second.name = 'FoldingStock', 'Buttcap'
+        first.template_sid = second.template_sid = 'GunUDP_Upgrade_Attachment_Laser'
+        first.interchangeable = 'Buttcap'
+        rows = {row['settings'].name: row for row in weapon_upgrades.collect(self.info)}
+        self.assertEqual(rows['FoldingStock']['values']['interchangeable'], ['Buttcap'])
+        self.assertEqual(rows['Buttcap']['values']['interchangeable'], ['FoldingStock'])
+        self.assertEqual(second.interchangeable, '')
+        with patch.object(weapon_cfg, 'draw_references') as draw:
+            upgrade_editor.draw_requirements(None, self.cfg, first, 0)
+        self.assertIn('interchangeable', [call.args[3] for call in draw.call_args_list])
+        second.blocking = 'FoldingStock'
+        with self.assertRaisesRegex(RuntimeError, 'both block and replace'):
+            weapon_upgrades.collect(self.info)
+
+    def test_default_part_installation_is_not_offered_or_registered(self):
+        items = self.custom()
+        items.clear()
+        part = self.attachment('StandardHandguard', 'handguard', 'PPWF_Handguard')
+        part['preinstalled'] = part['settings'].preinstalled = True
+        item = items.add()
+        item.name, item.template_sid = 'StandardHandguard', 'GunUDP_Upgrade_Attachment_Laser'
+        item.attachments = refs.token(part['settings'])
+        self.assertEqual(weapon_upgrades.collect(self.info), [])
+        self.assertEqual(weapon_upgrades.technician_upgrades(self.info), [])
+        self.assertNotIn('GunTest_Upgrade_StandardHandguard', weapon_cfg.general_setup(self.info))
+        self.assertEqual(len(items), 1)
+
+    def test_native_scope_rail_gate_maps_to_custom_tree_and_rejects_missing_gate(self):
+        self.cfg.setup_template = 'TemplateSMG'
+        items = self.custom()
+        rail = next(item for item in items if item.name == 'Attachment_Rail')
+        scope = self.attachment('Scope', 'scope', 'EN_GoloScope_1')
+        scope['settings'].donor_properties = json.dumps({
+            'RequiredUpgradeIDs': {'[0]': rail.template_sid}})
+        duplicate = items.add()
+        duplicate.name, duplicate.template_sid = 'RailedHandguard', rail.template_sid
+        text = weapon_cfg.general_setup(self.info)
+        self.assertIn('RequiredUpgradeIDs : struct.begin\n', text)
+        self.assertIn('[0] = GunTest_Upgrade_Attachment_Rail', text)
+        rail.name = 'RenamedRail'
+        with self.assertRaisesRegex(RuntimeError, 'needs exactly one custom upgrade'):
+            weapon_cfg.general_setup(self.info)
+        items.remove(len(items) - 1)
+        self.assertIn('[0] = GunTest_Upgrade_RenamedRail', weapon_cfg.general_setup(self.info))
+
     def test_custom_upgrades_match_donor_technicians_including_disabled_entries(self):
         item = self.custom()[0]
         item.name = 'RenamedLaser'
@@ -161,6 +230,27 @@ class UpgradeTests(unittest.TestCase):
         silencer['settings'].hide_default_mesh = 'MissingDefaultPart'
         with self.assertRaisesRegex(RuntimeError, 'unknown.*part'):
             weapon_upgrades.check_export_images(self.info)
+
+    def test_structural_defaults_are_hidden_preinstalls_without_hiding_ordinary_parts(self):
+        for kind in ('stock', 'handguard', 'barrel'):
+            default = self.attachment('Default' + kind.title(), kind, refs.FRAMEWORK_TEMPLATES[kind])
+            default['preinstalled'] = True
+            alternative = self.attachment('Custom' + kind.title(), kind, refs.FRAMEWORK_TEMPLATES[kind])
+            alternative['settings'].hide_default_mesh = refs.token(default['settings'])
+        silencer = self.attachment('OrdinarySilencer', 'silencer', 'EN_Silen_2')
+        silencer['preinstalled'] = True
+        for record, settings in zip(self.info['attachments'], self.cfg.attachments):
+            record['settings'] = settings
+        setup = weapon_cfg.general_setup(self.info)
+        definitions = weapon_cfg.attach_prototypes(self.info)
+        for kind in ('stock', 'handguard', 'barrel'):
+            sid = 'GunTest_AttachDefault' + kind.title()
+            self.assertIn(f'AttachSID = {sid}\n         bHiddenInInventory = true', setup)
+            self.assertIn(f'[0] = GunTest_AttachCustom{kind.title()}', definitions)
+            self.assertEqual(setup.count('AttachPrototypeSID = ' + sid + '\n'), 1)
+        self.assertIn('AttachSID = GunTest_AttachOrdinarySilencer\n'
+                      '         bHiddenInInventory = false', setup)
+        self.assertEqual(setup.count('bHiddenInInventory = true'), 3)
 
     def test_local_reference_selection_survives_attachment_upgrade_and_namespace_renames(self):
         upgrades = self.custom()
@@ -284,6 +374,52 @@ class UpgradeTests(unittest.TestCase):
                 item.use_existing, item.existing_sid = True, 'OtherModsPart'
                 self.info['attachments'] = weapon_cfg.collect_attachments(self.cfg, [])
                 self.assertEqual(refs.required_plugins(self.info), [])
+
+    def test_grip_infers_native_behaviour_without_a_manual_donor(self):
+        from stalker2_arsenal import inventory_images
+        mesh = bpy.data.objects.new('Grip part', None)
+        self.addCleanup(bpy.data.objects.remove, mesh)
+        self.cfg.setup_template = 'TemplateSMG'
+        item = self.cfg.attachments.add()
+        item.name, item.kind, item.socket = 'ShortBarrel', 'grip', 'jnt_offset'
+        item.mesh_object = mesh
+        for legacy in ('', 'TopRailViper', 'PPWF_Barrel'):
+            with self.subTest(legacy=legacy):
+                item.template_sid = legacy
+                parts = weapon_cfg.collect_attachments(self.cfg, [(mesh, ())])
+                self.assertEqual(parts[0]['template'], 'EN_Grip_1')
+                self.assertEqual(item.template_sid, legacy)
+                self.assertEqual(inventory_images.standalone_sid(item), 'EN_Grip_1')
+                parts[0]['sid'] = 'GunTest_AttachShortBarrel'
+                self.info['attachments'] = parts
+                self.assertIn('refkey=EN_Grip_1', weapon_cfg.attach_prototypes(self.info))
+                self.assertEqual(refs.required_plugins(self.info), [])
+        item.use_existing, item.existing_sid = True, 'OtherModsGrip'
+        parts = weapon_cfg.collect_attachments(self.cfg, [])
+        self.assertEqual(parts[0]['existing_sid'], 'OtherModsGrip')
+        self.assertEqual(inventory_images.standalone_sid(item), 'OtherModsGrip')
+
+    def test_grip_wizard_ignores_stale_manual_behaviour(self):
+        wizard = self.wizard(name='Vertical Grip', category='other', installation='ITEM')
+        wizard.kind = 'grip'
+        wizard.template_sid = 'PPWF_Barrel'
+        self.cfg.advanced_editing = True
+        wizard.step = 1
+        controls = []
+        layout = SimpleNamespace(
+            label=lambda **kwargs: None,
+            prop=lambda owner, prop, **kwargs: controls.append(prop),
+            operator=lambda *args, **kwargs: SimpleNamespace())
+        layout.row = lambda **kwargs: layout
+        upgrade_editor.draw_wizard(layout, bpy.context)
+        self.assertNotIn('template_sid', controls)
+        self.assertNotIn('allow_external', controls)
+        item = upgrade_editor.finish_wizard(self.cfg)
+        self.assertEqual((item.kind, item.template_sid), ('grip', 'EN_Grip_1'))
+        self.assertTrue(self.cfg.keep_upgrades)
+        self.assertFalse(self.cfg.upgrades)
+        parts = weapon_cfg.collect_attachments(self.cfg, [(item.mesh_object, ())])
+        self.assertEqual(parts[0]['template'], 'EN_Grip_1')
 
     def test_framework_templates_cannot_be_used_as_native_donors(self):
         part = self.attachment('NotAStock', 'grip', 'PPWF_Stock')
@@ -913,6 +1049,58 @@ class UpgradeTests(unittest.TestCase):
                     name == 'arsenal.inventory_image_file' and props.attachment_index == -1):
                 self.assertEqual(props.upgrade_index, 1)
         self.assertEqual(len(upgrades), len(weapon_upgrades.DEFAULTS['templates'][self.cfg.setup_template]))
+
+    def test_existing_sight_controls_and_linked_upgrade_survive_conversion(self):
+        wizard = self.wizard(name='RDS', category='scope')
+        wizard.socket = 'ColimScopeSocket'
+        sight = upgrade_editor.finish_wizard(self.cfg)
+        linked = list(upgrade_editor.linked_upgrades(self.cfg, sight))
+        self.assertEqual(len(linked), 1)
+        upgrade = linked[0][1]
+        original_link = upgrade.attachments
+        self.cfg.advanced_editing = False
+
+        class Layout:
+            def __init__(self):
+                self.fields, self.labels = [], []
+
+            def prop(self, owner, name, **kwargs):
+                self.fields.append((owner, name, kwargs.get('text')))
+
+            def label(self, **kwargs):
+                self.labels.append(kwargs.get('text', ''))
+
+            def operator(self, *args, **kwargs):
+                return SimpleNamespace()
+
+            def __getattr__(self, name):
+                return lambda *args, **kwargs: self
+
+        def draw():
+            layout = Layout()
+            with patch.object(upgrade_editor, 'section', side_effect=lambda layout, cfg, key, title:
+                              layout if key in ('basic', 'visual') else None), \
+                    patch.object(weapon_cfg, 'draw_localization'), patch.object(weapon_cfg, 'draw_references'):
+                upgrade_editor.draw_attachment(layout, bpy.context)
+            return layout
+
+        layout = draw()
+        self.assertIn((sight, 'use_existing', None), layout.fields)
+        self.assertNotIn((sight, 'existing_sid', None), layout.fields)
+        sight.use_existing, sight.existing_sid = True, 'EN_ColimScope_1'
+        layout = draw()
+        self.assertIn((sight, 'existing_sid', None), layout.fields)
+        self.assertIn((sight, 'mesh_object', 'Preview Mesh'), layout.fields)
+        self.assertTrue(any('existing item supplies' in label for label in layout.labels))
+        self.assertEqual(upgrade.attachments, original_link)
+        self.assertEqual(list(upgrade_editor.linked_upgrades(self.cfg, sight))[0][1], upgrade)
+        records = weapon_cfg.collect_attachments(self.cfg, [])
+        records[0]['sid'] = sight.existing_sid
+        self.info['attachments'] = records
+        self.assertEqual(next(row for row in weapon_upgrades.collect(self.info)
+                              if row['settings'] == upgrade)['values']['attachments'], ['EN_ColimScope_1'])
+        self.assertNotIn('EN_ColimScope_1', weapon_cfg.attach_prototypes(self.info))
+        self.assertIn('AttachPrototypeSID = EN_ColimScope_1', weapon_cfg.general_setup(self.info))
 
     def test_removed_parts_and_empty_mesh_installations_have_visible_cleanup_controls(self):
         upgrades = self.custom()

@@ -38,6 +38,20 @@ class DetectMagazinesTests(unittest.TestCase):
         self.assertEqual(magazine['name'], 'Increased')
 
 
+class MagazinePanelTests(unittest.TestCase):
+    def test_planned_features_are_hidden_even_when_saved_as_enabled(self):
+        cfg = SimpleNamespace(native_magazine_features=True, magazines=[], active_magazine=0)
+        layout = Mock()
+        panel = SimpleNamespace(layout=layout, props=Mock())
+        context = SimpleNamespace(scene=SimpleNamespace(arsenal_cfg=cfg))
+
+        weapon_cfg.ARSENAL_PT_CfgAmmo.draw(panel, context)
+
+        layout.prop.assert_not_called()
+        layout.box.assert_not_called()
+        layout.row.return_value.template_list.assert_called_once()
+
+
 class LocalizationExportTests(unittest.TestCase):
     def test_default_and_override_sids_match_exported_json(self):
         for override, stem in (('', 'GunTest'), ('CustomText', 'CustomText')):
@@ -154,8 +168,8 @@ class FireModeTests(unittest.TestCase):
                         self.assertNotIn('struct.begin', files[patch_path])
                         self.assertIn('refkey=GunViper_PP', prototype)
                     setup = weapon_cfg.general_setup(info)
-                    self.assertTrue(setup.startswith(f'{general} : struct.begin'))
-                    self.assertIn('refkey=GunViper_PP', setup)
+                    self.assertTrue(setup.startswith('// Arsenal mesh-free donor: GunViper_PP\n'))
+                    self.assertIn(f'{general} : struct.begin {{refkey={general}_ArsenalMeshFreeBase}}', setup)
                     attributes = weapon_cfg.player_attributes(info)
                     self.assertIn(f'{animation_dir}/AnimBP_{name}_fp', attributes)
                     compatibility = files[os.path.join('GameLite', 'GameData', 'ItemPrototypes',
@@ -311,10 +325,10 @@ class FireModeTests(unittest.TestCase):
                 patch('stalker2_arsenal.inventory_images.draw_images') as images:
             weapon_cfg.ARSENAL_PT_CfgAmmo.draw(panel, context)
         text.assert_not_called()
-        images.assert_not_called()
+        images.assert_called_once_with(panel.layout, context, self.cfg.active_magazine)
         shown = {call.args[1] for call in panel.layout.column.return_value.prop.call_args_list}
         self.assertEqual(shown, {'name', 'use_existing', 'existing_sid', 'socket', 'preinstalled',
-                                 'tactical_reload', 'full_reload', 'weapon_image_layers'})
+                                 'tactical_reload', 'full_reload', 'full_object'})
         item.use_existing = False
         self.assertEqual(item.text_name, 'Saved text')
         self.assertEqual(item.capacity, 15)
@@ -401,6 +415,19 @@ class FireModeTests(unittest.TestCase):
         item.use_existing = False
         with self.assertRaisesRegex(RuntimeError, 'both a full and an empty'):
             weapon_cfg.collect_magazines(self.cfg, [])
+
+    def test_preinstalled_magazines_are_hidden_for_owned_and_existing_items(self):
+        owned = {'name': 'Default', 'preinstalled': True, 'socket': 'jnt_magazine',
+                 'tactical': 1, 'full_reload': 1}
+        existing = dict(owned, name='Shared', existing_sid='SharedMagazine30')
+        extra = dict(owned, name='Extended', preinstalled=False)
+        info = dict(self.info, magazines=[owned, existing, extra],
+                    world_mesh="StaticMesh'/Test/World.World'",
+                    skeletal_mesh="SkeletalMesh'/Test/SK.SK'")
+        text = weapon_cfg.general_setup(info)
+        for sid in ('GunTest_MagDefault', 'SharedMagazine30'):
+            self.assertIn(f'AttachSID = {sid}\n         bHiddenInInventory = true', text)
+        self.assertNotIn('AttachSID = GunTest_MagExtended', text)
 
     def test_owned_default_and_shared_extended_export_together(self):
         owned = {'name': 'Default', 'preinstalled': True, 'capacity': 15, 'cost': 0, 'weight': 0,
@@ -631,9 +658,19 @@ class FireModeTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'valid existing'):
             weapon_cfg.collect_attachments(self.cfg, [])
 
-    def test_static_parts_replace_donor_array_instead_of_leaving_extra_entries(self):
-        self.assertIn('WeaponStaticMeshParts : struct.begin {bskipref}',
-                      weapon_cfg.general_setup(self.info))
+    def test_static_parts_use_private_mesh_free_donor_for_every_template(self):
+        info = dict(self.info, parts=[("StaticMesh'/Test/Body.Body'", 'jnt_offset'),
+                                      ("StaticMesh'/Test/Slide.Slide'", 'jnt_shutter')])
+        for template, preset in weapon_cfg.PRESETS.items():
+            with self.subTest(template=template), patch('stalker2_arsenal.setup_panel.apply_template_defaults'):
+                self.cfg.setup_template = template
+                text = weapon_cfg.general_setup(info)
+                self.assertTrue(text.startswith(f'// Arsenal mesh-free donor: {preset["general_ref"]}\n'))
+                self.assertIn('GunTest : struct.begin {refkey=GunTest_ArsenalMeshFreeBase}', text)
+                parts = text.split('WeaponStaticMeshParts : struct.begin {bskipref}\n', 1)[1]
+                parts = parts.split('\n   struct.end', 1)[0]
+                self.assertEqual(parts.count('MeshPath = '), 2)
+                self.assertIn("StaticMesh'/Test/Slide.Slide'", parts)
 
     def test_imported_sights_populate_custom_meshes_and_reference_launcher(self):
         rig = bpy.data.objects.new('Donor', None)
@@ -719,7 +756,7 @@ class FireModeTests(unittest.TestCase):
         self.assertIn('WeaponType-APB.WeaponType-APB', text)
         self.assertNotIn('SFX_UDP_Oneshot', text)
         self.assertIn('SFX_WeaponUnload_Auto_UDP', text)
-        self.assertIn('refkey=GunUDP_HG', text)
+        self.assertIn('// Arsenal mesh-free donor: GunUDP_HG', text)
         self.assertIn('FireInterval = 0.08', text)
         self.assertEqual(self.cfg.setup_template, 'TemplatePistol')
         self.assertTrue(weapon_cfg.has_automatic_audio(self.cfg))
@@ -1104,6 +1141,9 @@ class FireModeTests(unittest.TestCase):
                         anim_name='Test', animation_dir='/Test/Animations/Test')
             with patch.object(weapon_cfg, 'build_context', return_value=info):
                 paths, _info = weapon_cfg.write_cfg_files(None)
+                stamps = {candidate: os.stat(candidate).st_mtime_ns for candidate in paths}
+                weapon_cfg.write_cfg_files(None)
+                self.assertEqual(stamps, {candidate: os.stat(candidate).st_mtime_ns for candidate in paths})
                 path = next(path for path in paths if path.endswith('TestMod_TestDistribution.cfg'))
                 legacy = next(candidate for candidate in paths
                               if candidate.endswith('TestDistribution.cfg') and candidate != path)
@@ -1154,7 +1194,8 @@ class FireModeTests(unittest.TestCase):
                 self.assertTrue(any(path.endswith('Distribution.cfg') for path in files))
                 preset = weapon_cfg.PRESETS[template]
                 general = weapon_cfg.general_setup(info)
-                self.assertIn(f'refkey={preset["general_ref"]}', general)
+                self.assertTrue(general.startswith(f'// Arsenal mesh-free donor: {preset["general_ref"]}\n'))
+                self.assertIn('refkey=GunTest_ArsenalMeshFreeBase', general)
                 self.assertIn(f'refkey={preset["settings_ref"]}', weapon_cfg.player_settings(info))
                 text = distribution.distribution_compose.compose([distribution.payload(info)])
                 has_stock = any(row.enabled for row in self.cfg.traders) or any(

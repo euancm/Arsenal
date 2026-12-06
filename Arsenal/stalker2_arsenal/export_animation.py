@@ -55,7 +55,7 @@ def rig_action_slot(action, rig):
 def exportable_actions(rig):
     result = []
     for action in bpy.data.actions:
-        if action.is_action_legacy or action.get(importer.ACTION_MARKER):
+        if action.is_action_legacy or action.get(importer.ACTION_MARKER) or action.get('arsenal_generated_variant'):
             continue
         if rig_action_slot(action, rig):
             result.append(action)
@@ -159,6 +159,23 @@ def plan_export(item_name, template_override, folder_override, pairs, old_name, 
     return outputs, status
 
 
+def plan_grip_export(scene, pairs, old_name, new_name, output_root, library_root):
+    from . import animation_families
+    slot = animation_families.grip_slot(scene)
+    if slot is None:
+        raise ValueError('No confirmed grip pose is assigned in Action Mapping.')
+    if slot.target:
+        return plan_export(slot.target, '', '', pairs, old_name, new_name, output_root, library_root)
+    idle = scene.arsenal_families.slots.get('core:idle')
+    if not idle or not idle.target:
+        raise ValueError('A new grip pose requires an unambiguous native Idle donor.')
+    outputs, _status = plan_export(
+        'idle_grip', idle.target, 'Idle', pairs, old_name, new_name, output_root, library_root)
+    if any(target is None for _kind, _donor, target in outputs):
+        raise ValueError('A new grip pose requires both player and weapon Idle donors.')
+    return outputs, 'New player and weapon grip poses; wire the weapon AnimBP and verify in game'
+
+
 # ---------------------------------------------------------------------------
 # Baking
 # ---------------------------------------------------------------------------
@@ -259,13 +276,14 @@ def _template_curve_sampler(armature):
     return sample
 
 
-def sample_template(context, armature, frames):
+def sample_template(context, armature, frames, frame_scale=1.0, source_start=1.0, target_start=1.0):
     sampler = _template_curve_sampler(armature)
     if sampler is not None:
-        return {frame: sampler(frame) for frame in frames}
+        return {frame: sampler(source_start + (frame - target_start) * frame_scale) for frame in frames}
     samples = {}
     for frame in frames:
-        context.scene.frame_set(math.floor(frame), subframe=frame - math.floor(frame))
+        source_frame = source_start + (frame - target_start) * frame_scale
+        context.scene.frame_set(math.floor(source_frame), subframe=source_frame - math.floor(source_frame))
         context.view_layer.update()
         samples[frame] = (
             {pose_bone.name: pose_bone.matrix_basis.copy() for pose_bone in armature.pose.bones},
@@ -425,45 +443,53 @@ def solve_armature(order, relatives, original_basis, reversed_world, types, base
     return worlds, basis
 
 
-@contextmanager
-def continuous_ik_twist(rig):
-    """Unwrap Rigify snap twists for subframe baking without editing the artist's action."""
-    animation = rig.animation_data
-    action = animation.action if animation else None
-    slot = animation.action_slot if action else None
+def wrapped_ik_twists(rig, action, slot):
     paths = {
         control.path_from_id('rotation_euler')
         for _parent, name, _fk in IK_BASE_CONTROLS
         if (control := rig.pose.bones.get(name)) is not None
         and control.rotation_mode not in {'QUATERNION', 'AXIS_ANGLE'}
     }
-    wrapped = {
+    return {
         curve.data_path for curve in action_slot_curves(action, slot)
         if not curve.mute and curve.data_path in paths and curve.array_index == 1
         and any(abs(b.co.y - a.co.y) > math.pi
                 for a, b in zip(curve.keyframe_points, list(curve.keyframe_points)[1:]))
     } if action else set()
+
+
+def unwrap_ik_twist_curves(action, slot, paths):
+    for curve in action_slot_curves(action, slot):
+        if curve.data_path not in paths or curve.array_index != 1:
+            continue
+        previous = None
+        for key in curve.keyframe_points:
+            value = key.co.y
+            angle = value if previous is None else previous + math.remainder(value - previous, math.tau)
+            offset = angle - value
+            left, right = key.handle_left.copy(), key.handle_right.copy()
+            key.co.y = angle
+            left.y += offset
+            right.y += offset
+            key.handle_left, key.handle_right = left, right
+            previous = angle
+        curve.update()
+
+
+@contextmanager
+def continuous_ik_twist(rig):
+    """Unwrap Rigify snap twists for subframe baking without editing the artist's action."""
+    animation = rig.animation_data
+    action = animation.action if animation else None
+    slot = animation.action_slot if action else None
+    wrapped = wrapped_ik_twists(rig, action, slot)
     if not wrapped:
         yield
         return
     temporary = action.copy()
     try:
         temporary_slot = temporary.slots[list(action.slots).index(slot)]
-        for curve in action_slot_curves(temporary, temporary_slot):
-            if curve.data_path not in wrapped or curve.array_index != 1:
-                continue
-            previous = None
-            for key in curve.keyframe_points:
-                value = key.co.y
-                angle = value if previous is None else previous + math.remainder(value - previous, math.tau)
-                offset = angle - value
-                left, right = key.handle_left.copy(), key.handle_right.copy()
-                key.co.y = angle
-                left.y += offset
-                right.y += offset
-                key.handle_left, key.handle_right = left, right
-                previous = angle
-            curve.update()
+        unwrap_ik_twist_curves(temporary, temporary_slot, wrapped)
         animation.action = temporary
         animation.action_slot = temporary_slot
         print(f'[Arsenal export] {action.name}: unwrapped IK twist for subframe sampling '
@@ -587,6 +613,78 @@ def export_fbx(context, armature, filepath):
             os.remove(partial)
 
 
+def bake_frames(start, end):
+    first, last = math.floor(start), math.ceil(end)
+    return [first + step / BAKE_SUBSTEPS for step in range((last - first) * BAKE_SUBSTEPS + 1)]
+
+
+def fbx_take_duration(path):
+    from io_scene_fbx import fbx_utils, import_fbx, parse_fbx
+
+    try:
+        root, version = parse_fbx.parse(path)
+    except (OSError, ValueError, EOFError) as error:
+        raise RecipeSkipped(f'Cannot read donor FBX timing from {path}: {error}') from error
+    find, prop = import_fbx.elem_find_first, import_fbx.elem_prop_first
+    ktime = fbx_utils.FBX_KTIME_V8 if version >= 8000 else fbx_utils.FBX_KTIME_V7
+    header = find(root, b'FBXHeaderExtension')
+    if header and prop(find(header, b'FBXHeaderVersion'), default=0) >= 1004:
+        flags = find(header, b'OtherFlags')
+        definition = find(flags, b'TCDefinition') if flags else None
+        if definition:
+            ktime = fbx_utils.FBX_TIMECODE_DEFINITION_TO_KTIME_PER_SECOND.get(
+                prop(definition), fbx_utils.FBX_KTIME_V8)
+    takes = find(root, b'Takes')
+    entries = [item for item in takes.elems if item.id == b'Take'] if takes else []
+    if len(entries) != 1:
+        raise RecipeSkipped(f'{path}: expected exactly one FBX take to verify donor timing.')
+    timing = find(entries[0], b'LocalTime')
+    if not timing or len(timing.props) != 2 or not all(isinstance(value, int) for value in timing.props):
+        raise RecipeSkipped(f'{path}: FBX take has no usable local time range.')
+    start, end = timing.props
+    if end < start:
+        raise RecipeSkipped(f'{path}: FBX take ends before it starts.')
+    return (end - start) / ktime
+
+
+def fbx_frame_rate(path):
+    from io_scene_fbx import fbx_utils, import_fbx, parse_fbx
+
+    try:
+        root, _version = parse_fbx.parse(path)
+    except (OSError, ValueError, EOFError) as error:
+        raise RecipeSkipped(f'Cannot read donor FBX frame rate from {path}: {error}') from error
+    settings = import_fbx.elem_find_first(root, b'GlobalSettings')
+    props = import_fbx.elem_find_first(settings, b'Properties70') if settings else None
+    if props is None:
+        raise RecipeSkipped(f'{path}: FBX has no frame-rate settings.')
+    mode = import_fbx.elem_props_get_enum(props, b'TimeMode')
+    custom = import_fbx.elem_props_get_number(props, b'CustomFrameRate', 25.0)
+    fps = {key: value for value, key in fbx_utils.FBX_FRAMERATES[1:]}.get(mode, custom)
+    if not math.isfinite(fps) or round(fps) < 1:
+        raise RecipeSkipped(f'{path}: FBX has an invalid frame rate.')
+    return fps
+
+
+def set_donor_frame_rate(scene, outputs):
+    rates = [(target, fbx_frame_rate(donor)) for _kind, donor, target in outputs]
+    rates = [rate for target, rate in rates if target is not None]
+    if not rates:
+        return
+    # Paired animations were originally imported with the weapon donor last.
+    rate = rates[-1]
+    scene.render.fps = round(rate)
+    scene.render.fps_base = scene.render.fps / rate
+
+
+def validate_recipe_duration(action):
+    if not action.get('arsenal_stage_recipe'):
+        return
+    duration = float(math.ceil(action.frame_range[1]) - math.floor(action.frame_range[0]))
+    if not math.isfinite(duration) or duration <= 0:
+        raise RecipeSkipped(f'{action.name}: generated motion must have a positive finite duration.')
+
+
 def export_action(context, rig, backup, mapping, action, slot, outputs):
     (_, player_template, player_target), (_, weapon_template, weapon_target) = outputs
     animation_data = rig.animation_data_create()
@@ -594,33 +692,51 @@ def export_action(context, rig, backup, mapping, action, slot, outputs):
     animation_data.action_slot = slot
     first = math.floor(action.frame_range[0])
     last = math.ceil(action.frame_range[1])
-    frames_in = [first + step / BAKE_SUBSTEPS for step in range((last - first) * BAKE_SUBSTEPS + 1)]
+    frames_in = bake_frames(first, last)
     frames_out = [float(frame - first) for frame in frames_in]
+    if len(frames_in) == 1:
+        # FBX drops zero-duration animation takes; hold the exact sampled pose for one frame.
+        frames_in.append(frames_in[0])
+        frames_out.append(1.0)
     ik_bases = solve_ik_bases(
         context, rig, ik_base_fallbacks(rig, keyed_pose_channels(action, slot)), first, last)
 
     imported = []
     created = []
+    scene = context.scene
+    export_fps, export_fps_base = scene.render.fps, scene.render.fps_base
     try:
         player_objects, player_actions, player, player_action = importer._import_fbx(player_template)
         imported.append((player_objects, player_actions))
+        player_fps = scene.render.fps
         weapon_objects, weapon_actions, weapon, weapon_action = importer._import_fbx(weapon_template)
         imported.append((weapon_objects, weapon_actions))
+        weapon_fps = scene.render.fps
+        scene.render.fps, scene.render.fps_base = export_fps, export_fps_base
 
-        template_first = math.floor(min(player_action.frame_range[0], weapon_action.frame_range[0]))
-        template_last = math.ceil(max(player_action.frame_range[1], weapon_action.frame_range[1]))
+        validate_recipe_duration(action)
+
+        player_range = player_action.frame_range
+        weapon_range = weapon_action.frame_range
+        template_first = math.floor(min(player_range[0], weapon_range[0]))
+        player_duration = (player_range[1] - player_range[0]) * export_fps / player_fps
+        weapon_duration = (weapon_range[1] - weapon_range[0]) * export_fps / weapon_fps
+        template_last = math.ceil(template_first + max(player_duration, weapon_duration))
         if player_target is None or weapon_target is None:
             # A stand-in idle runs for as long as the clip it accompanies (as the importer baked it).
-            real_action = weapon_action if player_target is None else player_action
-            template_first = math.floor(real_action.frame_range[0])
-            template_last = math.ceil(real_action.frame_range[1])
+            real_range = weapon_range if player_target is None else player_range
+            real_duration = weapon_duration if player_target is None else player_duration
+            template_first = math.floor(real_range[0])
+            template_last = math.ceil(template_first + real_duration)
         template_frames = [
             min(max(frame - first + template_first, template_first), template_last)
             for frame in frames_in
         ]
         unique_frames = sorted(set(template_frames))
-        player_samples = sample_template(context, player, unique_frames)
-        weapon_samples = sample_template(context, weapon, unique_frames)
+        player_samples = sample_template(context, player, unique_frames, player_fps / export_fps,
+                                         player_range[0], template_first)
+        weapon_samples = sample_template(context, weapon, unique_frames, weapon_fps / export_fps,
+                                         weapon_range[0], template_first)
         player_bone_names = {bone.name for bone in player.data.bones}
         weapon_only_names = {bone.name for bone in weapon.data.bones} - player_bone_names
 
@@ -680,7 +796,6 @@ def export_action(context, rig, backup, mapping, action, slot, outputs):
                 weapon_series[name].append(basis)
             object_series.append(weapon_world)
 
-        scene = context.scene
         scene.frame_start = 0
         scene.frame_end = int(frames_out[-1])
         created.append(write_armature_action(player, action.name, frames_out, player_series))
@@ -690,6 +805,7 @@ def export_action(context, rig, backup, mapping, action, slot, outputs):
             if target is not None:
                 export_fbx(context, armature, target)
     finally:
+        scene.render.fps, scene.render.fps_base = export_fps, export_fps_base
         for objects, actions in reversed(imported):
             importer._remove_imported(objects, actions)
         for new_action in created:
@@ -993,6 +1109,9 @@ def apply_ik_bases(values, frame):
 def run_exports(context, rig, backup, plans, cache=None):
     """Export each plan; with a cache, actions whose inputs and FBXs are unchanged are skipped
     (their files are still returned, so the import manifest stays complete)."""
+    from . import animation_variants
+    from . import animation_families
+
     if deformation_preview_issues(rig):
         raise RuntimeError(
             'Viewport uses unbound deform groups or Blender-only B-bones. '
@@ -1015,29 +1134,52 @@ def run_exports(context, rig, backup, plans, cache=None):
     try:
         scene.unit_settings.scale_length = 1.0
         with b_fun.forced_pose_position(rig, backup), Progress(context, len(plans), 'Exporting') as progress:
-            for action, slot, outputs in plans:
-                progress.step(action.name)
+            for planned, slot, outputs in plans:
+                action_name = (planned.name if isinstance(planned, (animation_variants.PlannedVariant,
+                                                                      animation_families.PlannedAssignment,
+                                                                      animation_families.PlannedStages,
+                                                                      animation_families.PlannedPose,
+                                                                      animation_families.PlannedTransition))
+                               else planned.get('arsenal_variant_output', planned.name))
+                progress.step(action_name)
                 try:
-                    fingerprint = None
-                    if cache is not None:
-                        fingerprint = cache.fingerprint(action, slot, outputs, keyed_pose_channels(action, slot))
-                        if cache.is_current(outputs, fingerprint):
-                            print(f'[Arsenal export] {action.name}: unchanged, kept the existing FBXs', flush=True)
-                            written.extend(target for _kind, _template, target in outputs if target is not None)
-                            cache.unchanged += 1
-                            continue
-                        cache.forget(outputs)
-                    rig.animation_data.action = action
-                    rig.animation_data.action_slot = slot
-                    validate_ik_controls(context, rig, action, slot)
-                    rest_unkeyed_channels(rig, action, slot)
-                    written.extend(export_action(context, rig, backup, mapping, action, slot, outputs))
-                    if cache is not None:
-                        cache.record(action.name, outputs, fingerprint)
+                    set_donor_frame_rate(scene, outputs)
+                    with animation_variants.resolved_plans(scene, rig, [(planned, slot, outputs)]) as resolved:
+                        action, slot, outputs = resolved[0]
+                        fingerprint = None
+                        if cache is not None:
+                            fingerprint = cache.fingerprint(action, slot, outputs, keyed_pose_channels(action, slot))
+                            if cache.is_current(outputs, fingerprint):
+                                print(f'[Arsenal export] {action_name}: unchanged, kept the existing FBXs', flush=True)
+                                written.extend(target for _kind, _template, target in outputs if target is not None)
+                                cache.unchanged += 1
+                                continue
+                            cache.forget(outputs)
+                        rig.animation_data.action = action
+                        rig.animation_data.action_slot = slot
+                        try:
+                            validate_ik_controls(context, rig, action, slot)
+                        except (ValueError, RuntimeError) as error:
+                            if isinstance(planned, (animation_families.PlannedStages, animation_families.PlannedPose,
+                                                    animation_families.PlannedTransition)):
+                                raise RecipeSkipped(str(error)) from error
+                            raise
+                        rest_unkeyed_channels(rig, action, slot)
+                        written.extend(export_action(context, rig, backup, mapping, action, slot, outputs))
+                        if cache is not None:
+                            cache.record(action_name, outputs, fingerprint)
+                except RecipeSkipped as error:
+                    print(f'[Arsenal export] FAILED recipe {action_name}: {error}', flush=True)
+                    item = next((item for item in scene.arsenal_export.actions if item.name == action_name), None)
+                    if item is None:
+                        item = scene.arsenal_export.actions.add()
+                        item.name = action_name
+                    item.status = f'Export failed: recipe {error}'
+                    failures.append((action_name, str(error)))
                 except Exception as error:
-                    print(f'[Arsenal export] FAILED {action.name}: {error}', flush=True)
+                    print(f'[Arsenal export] FAILED {action_name}: {error}', flush=True)
                     traceback.print_exc()
-                    failures.append((action.name, str(error)))
+                    failures.append((action_name, str(error)))
     finally:
         restore_pose(pose)
         (scale, fps, fps_base, frame_start, frame_end, frame_current, frame_subframe,
@@ -1100,6 +1242,7 @@ class ARSENAL_ExportAction(bpy.types.PropertyGroup):
         description='Category folder below the weapon folder, e.g. Reload/TwoHands. '
                     'Leave empty to copy the template folder')
     status: bpy.props.StringProperty()
+    recipe_files: bpy.props.StringProperty(options={'HIDDEN'})
 
 
 def weapon_name(scene, *, namespaced=True):
@@ -1140,9 +1283,9 @@ class ARSENAL_ExportProps(bpy.types.PropertyGroup):
         default='')
     active_index: bpy.props.IntProperty()
     reexport_all: bpy.props.BoolProperty(
-        name='Re-export Unchanged Animations',
-        description='Bake every animation again, even those whose keys, rig, donor files and FBXs are '
-                    'unchanged since the last export. Leave off to export only what changed',
+        name='Re-export Unchanged Files',
+        description='Re-export animations, meshes and textures even when unchanged. '
+                    'CFG text is always generated, but identical files are kept',
         default=False)
     summary: bpy.props.StringProperty(default='Export checks and writes all matching rig animations automatically.')
 
@@ -1170,13 +1313,66 @@ def _export_basics(context):
 
 
 SKIPPED_STATUS = 'Skipped'
+WARNING_STATUS = 'Warning'
+
+
+class RecipeSkipped(ValueError):
+    """An unsafe recipe blocks preflight or fails an already running export."""
 
 
 def skipped_actions(export):
     return [item for item in getattr(export, 'actions', ()) if item.status.startswith(SKIPPED_STATUS)]
 
 
+def warning_actions(export):
+    return [item for item in getattr(export, 'actions', ()) if item.status.startswith(WARNING_STATUS)]
+
+
+def preflight_recipes(context, rig, plans):
+    from . import animation_families, animation_variants
+
+    scene = context.scene
+    animation = rig.animation_data_create()
+    saved = (animation.action, animation.action_slot, scene.render.fps, scene.render.fps_base,
+             scene.frame_current, scene.frame_subframe)
+    pose = snapshot_pose(rig)
+    errors = []
+    try:
+        for planned, slot, outputs in plans:
+            try:
+                set_donor_frame_rate(scene, outputs)
+                if not isinstance(planned, (animation_families.PlannedStages, animation_families.PlannedPose,
+                                            animation_families.PlannedTransition)):
+                    continue
+                with animation_variants.resolved_plans(scene, rig, [(planned, slot, outputs)]) as resolved:
+                    action, slot, _outputs = resolved[0]
+                    validate_recipe_duration(action)
+                    animation.action, animation.action_slot = action, slot
+                    rest_unkeyed_channels(rig, action, slot)
+                    validate_ik_controls(context, rig, action, slot)
+            except (ValueError, RuntimeError) as error:
+                inputs = ', '.join(action.name for action in getattr(planned, 'sources', ()))
+                message = f'{planned.name}' + (f' ({inputs})' if inputs else '') + f': {error}'
+                errors.append(message)
+                item = next((item for item in scene.arsenal_export.actions if item.name == planned.name), None)
+                if item is not None:
+                    item.status = f'Export blocked: {error}'
+    finally:
+        action, slot, scene.render.fps, scene.render.fps_base, frame, subframe = saved
+        animation.action = action
+        if action is not None:
+            animation.action_slot = slot
+        scene.frame_set(frame, subframe=subframe)
+        restore_pose(pose)
+    if errors:
+        raise RuntimeError('Animation preflight blocked; no animation files were written. '
+                           'Do not run an older importer: it may use stale animations.\n' + '\n'.join(errors))
+
+
 def _build_plans(context):
+    from . import animation_variants
+    from . import animation_families
+
     export, importer_settings, rig, backup, new_name, output_root, library_root = _export_basics(context)
     old_name = importer_settings.weapon_name.strip()
     pairs, _player_only, _weapon_only, ambiguous = importer._scan_library(library_root, old_name)
@@ -1187,26 +1383,81 @@ def _build_plans(context):
     problems = 0
     export.actions.clear()
     targets = set()
-    for action in exportable_actions(rig):
+    if getattr(context.scene, 'arsenal_families', None) and context.scene.arsenal_families.initialized:
+        animation_families.refresh(context.scene, rig, pairs)
+    candidates = animation_variants.planned_actions(context.scene, rig)
+    if getattr(context.scene, 'arsenal_families', None) and context.scene.arsenal_families.initialized:
+        fire_mode_targets = {slot.target.casefold() for slot in context.scene.arsenal_families.slots
+                             if slot.active and slot.family == 'Fire Mode' and slot.target}
+        candidates = [action for action in candidates if not isinstance(action, bpy.types.Action)
+                      or not animation_families.derived_name(action.name, context.scene) and (
+                          animation_families.family_for(action.name) != 'Fire Mode'
+                          or action.name.casefold() in fire_mode_targets)]
+    occupied = {action.name.casefold() for action in candidates}
+    state = getattr(context.scene, 'arsenal_families', None)
+    if state and state.initialized:
+        occupied.update(slot.target.casefold() for slot in state.slots
+                        if slot.active and slot.overridden and slot.target and (slot.action or not slot.optional))
+    recipes, consumed = animation_families.stage_recipes(context.scene, pairs, occupied, candidates)
+    pose_recipes, pose_consumed = animation_families.pose_recipes(context.scene, pairs, occupied)
+    recipes += pose_recipes
+    consumed.update(pose_consumed)
+    transitions, transition_consumed = animation_families.transition_recipes(context.scene, pairs, occupied)
+    recipes += transitions
+    consumed.update(transition_consumed)
+    recipe_outputs = {recipe.name.casefold() for recipe in recipes}
+    assignments, replaced, family_warnings = animation_families.overrides(
+        context.scene, rig, consumed, recipe_outputs)
+    family_warnings += animation_families.recipe_warnings(context.scene, pairs, recipe_outputs | occupied)
+    if any(isinstance(action, animation_variants.PlannedVariant) and action.name.casefold() in replaced
+           for action in candidates):
+        raise ValueError('A family assignment and an earlier variant both target the same output. '
+                         'Disable one of them before export.')
+    stage_inputs = {source for recipe in recipes for source in recipe.sources}
+    stage_inputs.update(action.source for action in assignments
+                        if action.name == 'idle_grip' and action.name not in keys)
+    candidates = [action for action in candidates if action.name.casefold() not in replaced and not (
+        isinstance(action, bpy.types.Action) and action in stage_inputs and action.name.casefold() not in keys
+        and action.name.casefold() != 'inspect')] + assignments + recipes
+    for warning in family_warnings:
+        item = export.actions.add()
+        item.name, item.status = 'Action Mapping', f'{SKIPPED_STATUS}: {warning}'
+    for action in candidates:
+        derived = isinstance(action, animation_variants.PlannedVariant)
+        assignment = isinstance(action, animation_families.PlannedAssignment)
+        grip = assignment and action.name == 'idle_grip' and action.name not in keys
+        recipe = isinstance(action, (animation_families.PlannedStages, animation_families.PlannedPose,
+                                     animation_families.PlannedTransition))
         item = export.actions.add()
         item.name = action.name
-        slot = rig_action_slot(action, rig)
+        slot = (None if recipe else animation_variants.slot_for(action.definition.source, rig) if derived else
+                animation_variants.slot_for(action.source, rig) if assignment else rig_action_slot(action, rig))
         try:
             if action.name.casefold() in ambiguous:
                 raise ValueError(f'Ambiguous donor files for "{action.name}"; remove duplicate donor exports')
-            if action.name.casefold() not in keys and action.name.casefold() != 'inspect':
+            if action.name.casefold() not in keys and action.name.casefold() != 'inspect' and not grip:
+                if derived or assignment or recipe:
+                    raise ValueError(f'Generated output "{action.name}" has no exact donor animation. '
+                                     'Choose its original action name or disable this definition.')
                 item.status = (f'{SKIPPED_STATUS}: "{action.name}" does not match an original animation. '
                                'Rename it to the original action name to export it')
                 continue
             pair = pairs_by_key.get(action.name.casefold())
-            if pair and importer.is_variant_pair(pair) and action.get(importer.PAIR_RECORD) != importer.pair_record(pair):
+            source = action.source if assignment else action
+            if not derived and not recipe and pair and importer.is_variant_pair(pair) and (
+                    not assignment or source.name.casefold() == action.name.casefold()) and source.get(
+                    importer.PAIR_RECORD) != importer.pair_record(pair):
                 # Older imports baked this clip against an idle stand-in for the other half.
                 item.status = (f'{SKIPPED_STATUS}: "{action.name}" now pairs {importer.pair_record(pair)}; '
                                'delete this action, then import and retarget the animation again to export it')
                 continue
-            outputs, status = plan_export(
-                item.name, '', '', pairs,
-                old_name, new_name, output_root, library_root)
+            if grip:
+                outputs, status = plan_grip_export(
+                    context.scene, pairs, old_name, new_name, output_root, library_root)
+            else:
+                outputs, status = plan_export(
+                    item.name, '', '', pairs,
+                    old_name, new_name, output_root, library_root)
             if action.name.casefold() == 'inspect' and any(target is None for _kind, _donor, target in outputs):
                 raise ValueError('Inspect requires a complete player and weapon donor pair.')
             for _kind, _template, target in outputs:
@@ -1219,7 +1470,14 @@ def _build_plans(context):
             item.status = str(error)
             problems += 1
             continue
-        item.status = status
+        description = ('reused standard magazine stages as a fallback' if
+                       isinstance(action, (animation_families.PlannedStages, animation_families.PlannedPose))
+                       and action.fallback else
+                       'generated from family actions')
+        item.status = (f'{WARNING_STATUS}: {description}; verify generated motion, gameplay-event timing and '
+                       'additive playback in game' if recipe else status)
+        if recipe:
+            item.recipe_files = json.dumps([target for _kind, _donor, target in outputs if target is not None])
         plans.append((action, slot, outputs))
     return rig, backup, plans, problems
 
@@ -1247,7 +1505,7 @@ def _run_animation_export(context):
     if problems:
         details = '\n'.join(f'{item.name}: {item.status}' for item in context.scene.arsenal_export.actions
                             if item.status and not item.status.startswith(('Matches an original animation',
-                                                                            SKIPPED_STATUS)))
+                                                                            SKIPPED_STATUS, WARNING_STATUS)))
         raise RuntimeError(f'{problems} animation actions cannot be exported:\n{details}')
     if not plans:
         skipped = skipped_actions(getattr(context.scene, 'arsenal_export', None))
@@ -1255,6 +1513,7 @@ def _run_animation_export(context):
             raise RuntimeError('No rig animation matches an original animation name; skipped: '
                                + ', '.join(item.name for item in skipped))
         raise RuntimeError('No editable rig animations found. Use Retarget Animation in panel 3 first.')
+    preflight_recipes(context, rig, plans)
     export = context.scene.arsenal_export
     mapping, _missing = resolve_animation_mapping(backup, rig)
     cache = AnimationCache(bpy.path.abspath(export.output_folder).strip(), context, rig, backup,
@@ -1289,6 +1548,7 @@ class ARSENAL_OT_ExportValidate(bpy.types.Operator):
         try:
             _rig, _backup, plans, problems = _build_plans(context)
             _rig, _backup, _bone_joints, static_plan = _build_static_plan(context)
+            preflight_recipes(context, _rig, plans)
         except Exception as error:
             self.report({'ERROR'}, str(error))
             return {'CANCELLED'}
@@ -1305,7 +1565,7 @@ class ARSENAL_OT_ExportValidate(bpy.types.Operator):
         except Exception as error:
             self.report({'WARNING'}, f'Name check skipped: {error}')
         skipped = skipped_actions(context.scene.arsenal_export)
-        for item in skipped:
+        for item in skipped + warning_actions(context.scene.arsenal_export):
             self.report({'WARNING'}, f'{item.name}: {item.status}')
         context.scene.arsenal_export.summary = (
             f'{len(plans)} animations ready, {len(skipped)} skipped, {problems} with problems; '
@@ -1324,10 +1584,11 @@ def _report_animation(operator, context, result):
     skipped = skipped_actions(context.scene.arsenal_export)
     for item in skipped:
         report(operator, {'WARNING'}, f'{item.name}: {item.status}')
+    for item in warning_actions(context.scene.arsenal_export):
+        report(operator, {'WARNING'}, f'{item.name}: {item.status}')
     kept = f', {unchanged} unchanged and kept' if unchanged else ''
     ignored = f', {len(skipped)} skipped' if skipped else ''
-    processed = count - len(skipped)
-    fresh = max(0, processed - unchanged)
+    fresh = max(0, count - unchanged - len(failures))
     return (f'{len(written)} animation files for {count} actions '
             f'({fresh} freshly exported, {unchanged} unchanged (cache hit), '
             f'{len(skipped)} skipped, {len(failures)} failed)', bool(failures))
@@ -1337,7 +1598,7 @@ def _report_static(operator, result):
     written, skipped = result
     for label in skipped:
         operator.report({'WARNING'}, f'No geometry for "{label}"; no static mesh written for it.')
-    return f'{len(written)} static meshes', bool(skipped)
+    return f'{len(written)} mesh files (unchanged files kept)', bool(skipped)
 
 
 class ARSENAL_OT_ExportAllRun(bpy.types.Operator):
@@ -1377,6 +1638,7 @@ class ARSENAL_OT_ExportAllRun(bpy.types.Operator):
             written += animation_written
             summary, failed = _report_animation(self, context, result)
             parts.append(summary)
+            warn = warn or bool(skipped_actions(export) or warning_actions(export))
             if failed:
                 names = ', '.join(name for name, _message in result[1])
                 details = '\n'.join(f'{name}: {message}' for name, message in result[1])
@@ -1406,7 +1668,7 @@ class ARSENAL_OT_ExportAllRun(bpy.types.Operator):
             export.summary = f'Export blocked: {error}'
             report(self, {'ERROR'}, str(error))
             return {'CANCELLED'}
-        export.summary = 'Wrote ' + ' and '.join(parts) + '.'
+        export.summary = 'Export ready: ' + ' and '.join(parts) + '.'
         report(self, {'WARNING'} if warn else {'INFO'},
                     export.summary + ' The import script path is on the clipboard: paste it into the ZoneKit '
                     'Python bar.')
@@ -1414,18 +1676,18 @@ class ARSENAL_OT_ExportAllRun(bpy.types.Operator):
 
 
 class ARSENAL_PT_ExportPanel(bpy.types.Panel):
-    bl_label = '5. Export'
+    bl_label = '6. Export'
     bl_idname = 'ARSENAL_PT_ExportPanel'
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = 'STALKER 2'
-    bl_order = 5
+    bl_order = 6
 
     def draw(self, context):
         layout = self.layout
         export = context.scene.arsenal_export
         layout.prop(export, 'output_folder')
-        layout.label(text='All matching animations are exported; unchanged ones are kept.')
+        layout.label(text='Unchanged animations, meshes and textures are kept.')
         layout.prop(export, 'reexport_all')
         layout.label(text=export.summary)
         rig, _backup = find_export_rig(context)

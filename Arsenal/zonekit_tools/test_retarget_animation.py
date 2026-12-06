@@ -41,6 +41,31 @@ def remove_object(obj):
 
 
 class RetargetTests(unittest.TestCase):
+    def test_scanner_preserves_numbered_melee_strikes_as_distinct_pairs(self):
+        with tempfile.TemporaryDirectory() as root:
+            for side, prefix in (('Player', 'AS_fp_viper_'), ('Weapons', 'AS_viper_fp_')):
+                folder = Path(root) / '_STALKER2' / 'Animations' / side
+                folder.mkdir(parents=True)
+                for index in (1, 2, 3):
+                    suffix = f'melee_action_{index:02d}' if side == 'Player' else f'MeleeAction_{index}'
+                    (folder / f'{prefix}{suffix}.fbx').touch()
+            pairs, player_only, weapon_only, ambiguous = stalker2_animation_importer._scan_library(root, 'viper')
+            self.assertEqual([pair[0] for pair in pairs],
+                             ['melee_action_01', 'melee_action_02', 'melee_action_03'])
+            self.assertEqual((player_only, weapon_only, ambiguous), ([], [], []))
+
+    def test_scanner_never_pairs_different_melee_strike_numbers(self):
+        with tempfile.TemporaryDirectory() as root:
+            for side, prefix, index in (('Player', 'AS_fp_viper_', 1), ('Weapons', 'AS_viper_fp_', 2)):
+                folder = Path(root) / '_STALKER2' / 'Animations' / side
+                folder.mkdir(parents=True)
+                (folder / f'{prefix}melee_action_{index:02d}.fbx').touch()
+            pairs, player_only, weapon_only, ambiguous = stalker2_animation_importer._scan_library(root, 'viper')
+            self.assertEqual(pairs, [])
+            self.assertEqual(player_only, ['melee_action_01'])
+            self.assertEqual(weapon_only, ['melee_action_02'])
+            self.assertEqual(ambiguous, [])
+
     def test_numbered_idle_stand_in_is_not_confused_with_a_numbered_real_partner(self):
         pair = ('IdleToOffsetAim_01', r'C:\AS_FP_Player_Arev_IdleToOffsetAim_01.fbx',
                 r'C:\AS_FP_Arev_Idle_01.fbx')
@@ -146,6 +171,45 @@ class RetargetTests(unittest.TestCase):
                 self.assertLess(max(abs(want[row][column] - got[row][column])
                                     for row in range(4) for column in range(4)), 1e-4)
         finally:
+            for name in names:
+                obj = bpy.data.objects.get(name)
+                if obj is not None:
+                    remove_object(obj)
+
+    def test_import_aligns_player_and_weapon_donors_with_different_frame_rates(self):
+        player = armature('MixedRatePlayer', [('jnt_weapon', None)])
+        weapon = armature('MixedRateWeapon', [('jnt_offset', None)])
+        master = armature('MixedRateMaster', [('jnt_weapon', None), ('jnt_offset', None)])
+        names = [obj.name for obj in (player, weapon, master)]
+        scene = bpy.context.scene
+        previous_rate = scene.render.fps, scene.render.fps_base
+        try:
+            for obj, bone, end in ((player, 'jnt_weapon', 5), (weapon, 'jnt_offset', 9)):
+                for frame, value in ((1, 0), (end, 4)):
+                    obj.pose.bones[bone].location.x = value
+                    obj.pose.bones[bone].keyframe_insert('location', frame=frame)
+            imported = [([obj], [obj.animation_data.action], obj, obj.animation_data.action)
+                        for obj in (player, weapon)]
+
+            def import_at_rate(_path):
+                result = imported.pop(0)
+                scene.render.fps = 30 if result[2] == player else 60
+                scene.render.fps_base = 1
+                return result
+
+            pair = ('shoot_end', r'C:\AS_fp_test_shoot_end.fbx', r'C:\AS_test_fp_shoot_end.fbx')
+            with mock.patch.object(stalker2_animation_importer, '_import_fbx', side_effect=import_at_rate):
+                action = stalker2_animation_importer._import_pair(bpy.context, master, pair)
+            master.animation_data_create().action = action
+            master.animation_data.action_slot = action.slots[0]
+            self.assertEqual(scene.render.fps, 60)
+            for frame, expected in ((1, 0), (5, 2), (9, 4)):
+                scene.frame_set(frame)
+                bpy.context.view_layer.update()
+                for bone in ('jnt_weapon', 'jnt_offset'):
+                    self.assertAlmostEqual(master.pose.bones[bone].location.x, expected, places=4)
+        finally:
+            scene.render.fps, scene.render.fps_base = previous_rate
             for name in names:
                 obj = bpy.data.objects.get(name)
                 if obj is not None:

@@ -28,6 +28,22 @@ see [grip editing](exporting_animations.md#overlays-edited-in-blender).
 
 The internal Add Keyframe/Bake operators remain registered for existing scripts.
 Normal retargeting already creates baked actions; they are not extra workflow steps.
-The proposed [Animation Variant System](../../New%20Animation%20Workflow%20Redesign%20Brief.md)
-is not implemented: actions currently export individually under donor names, with
-the explicit PP inspect exception.
+Version 1.2.0 includes [Action Mapping](exporting_animations.md#action-mapping):
+collapsible authored-input slots and automatic guarded reload, magazine, aimed/canted/scoped-fire,
+fire-mode, pose-switch and configured underbarrel-state motion recipes. Module shooting/reloading
+stays independently authored. Inspect is included by action assignment. Sparse reload stages
+retain authored durations and receive short join blends. Missing stage channels inherit
+the configured Idle's first pose rather than dropping calibrated body controls to rest;
+explicit stage keys win, and incompatible modes still block export.
+The [overlap-blending design](<../../Animation Blending Brief.md>) remains work in progress:
+stage provenance and strict event-mapping foundations are implemented, but shortened overlaps,
+inline blend controls and automatic recipe preview are not yet enabled.
+New weapon and animation FBX imports strip Maya's `lockInfluenceWeights` metadata and its
+imported animation channels without touching existing scene data or other custom properties.
+Older projects need no matching keys for this unused metadata. Properties used by drivers
+and other custom controls still require
+compatible keys; source properties and actions are not rewritten.
+Bounded recipe montage-timing repair has disposable native write/reload and fresh-process coverage; gameplay
+acceptance remains outstanding. Existing earlier prototype definitions
+remain accessible; their named segment cuts are preview-only. Action Mapping is included
+in 1.2.0, not the historical 1.1.0 ZIP.

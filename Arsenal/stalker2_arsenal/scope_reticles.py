@@ -135,15 +135,23 @@ def export_reticles(info, weapon_folder, relative):
         if image is not None:
             path = os.path.join(weapon_folder, 'Textures', texture + '.png')
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            atlas = bpy.data.images.new(texture, ATLAS_SIZE, ATLAS_SIZE, alpha=False)
-            try:
-                atlas.colorspace_settings.name = 'sRGB'
-                atlas.pixels.foreach_set(build_atlas(image).ravel())
-                atlas.filepath_raw = path
-                atlas.file_format = 'PNG'
-                atlas.save()
-            finally:
-                bpy.data.images.remove(atlas)
+            from .animation_cache import asset_code_data, image_data
+            cache = info.get('asset_cache')
+            payload = [asset_code_data('scope_reticles'), image_data(image)]
+            key = os.path.normcase(os.path.abspath(path))
+            current = cache is not None and not info.get('force_export', False) and cache.is_current(key, payload=payload)
+            if not current:
+                atlas = bpy.data.images.new(texture, ATLAS_SIZE, ATLAS_SIZE, alpha=False)
+                try:
+                    atlas.colorspace_settings.name = 'sRGB'
+                    atlas.pixels.foreach_set(build_atlas(image).ravel())
+                    atlas.filepath_raw = path
+                    atlas.file_format = 'PNG'
+                    atlas.save()
+                finally:
+                    bpy.data.images.remove(atlas)
+                if cache is not None:
+                    cache.record(key, payload=payload)
             file = relative(path, info['output_root'])
         obj = item['object']
         template = info['template']

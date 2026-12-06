@@ -4,9 +4,10 @@ Run it once from the editor's Python console:
 
     py "<path to this file>"
 
-Options (after the path): --overwrite re-imports assets that already exist.
+Options (after the path): --overwrite forces re-import, bypassing content checks.
 Run with a normal Python (outside Unreal) to print the plan without importing anything.
 """
+import hashlib
 import json
 import math
 import os
@@ -22,6 +23,7 @@ DISTRIBUTION_SOURCE = None
 DISTRIBUTION_DEFAULTS = None
 RELEASE_SOURCE = None
 ARSENAL_VERSION = None
+IMPORT_CACHE_CODE = None
 
 try:
     import unreal
@@ -74,6 +76,55 @@ def validate_inspect(manifest):
             or payload['player']['montage'] != f'{player_root}/Unique/MG_fp_{weapon}_inspect'):
         raise RuntimeError('Incorrect PP Weapon Framework player inspect montage path.')
     return payload
+
+
+def validate_grip_pose(manifest):
+    sequence = manifest.get('grip_pose')
+    if sequence is None:
+        return None
+    mount = manifest['game_root'].rstrip('/')
+    socket_mod_path(sequence, mount)
+    if not any(item.get('kind') == 'grip' for item in manifest.get('attachments', [])):
+        raise RuntimeError('A grip pose requires a configured Grip attachment.')
+    exported = {game_folder(mount, path) + '/' + asset_name(path)
+                for path in manifest['animations']['player']}
+    if sequence not in exported:
+        raise RuntimeError('The grip pose is not in this player animation export.')
+    return sequence
+
+
+def validate_weapon_grip_pose(manifest):
+    sequence = manifest.get('weapon_grip_pose')
+    if sequence is None:
+        return None
+    if validate_grip_pose(manifest) is None:
+        raise RuntimeError('A weapon grip pose requires a player grip pose.')
+    mount = manifest['game_root'].rstrip('/')
+    socket_mod_path(sequence, mount)
+    exported = {game_folder(mount, path) + '/' + asset_name(path)
+                for path in manifest['animations']['weapon']}
+    if sequence not in exported:
+        raise RuntimeError('The weapon grip pose is not in this weapon animation export.')
+    suffix = f'/Idle/AS_{manifest["weapon"]}_fp_idle_grip'
+    if not sequence.endswith(suffix):
+        raise RuntimeError('The weapon grip pose does not use the generated idle-grip path.')
+    return sequence
+
+
+def validate_retimed_sequences(manifest):
+    paths = manifest.get('retimed_sequences', [])
+    if not isinstance(paths, list) or any(not isinstance(path, str) for path in paths):
+        raise RuntimeError('Invalid generated animation timing list.')
+    if not paths:
+        return set()
+    mount = manifest['game_root'].rstrip('/')
+    exported = {game_folder(mount, path) + '/' + asset_name(path)
+                for files in manifest['animations'].values() for path in files}
+    for path in paths:
+        socket_mod_path(path, mount)
+        if path not in exported:
+            raise RuntimeError(f'Retimed sequence is not in this animation export: {path}')
+    return set(paths)
 
 
 def socket_mod_path(path, root):
@@ -258,6 +309,119 @@ def warn(message):
         unreal.log_warning(message)
 
 
+MESH_FREE_DONOR = re.compile(r'^// Arsenal mesh-free donor: ([A-Za-z0-9_]+)\r?\n')
+
+
+def mesh_free_general_setup(exported, source):
+    """Create a private donor retaining its settings but not its static mesh array."""
+    marker = MESH_FREE_DONOR.match(exported)
+    if not marker:
+        raise RuntimeError('Invalid mesh-free donor marker in exported weapon setup.')
+    child = re.match(r'([A-Za-z0-9_]+) : struct\.begin '
+                     r'\{refkey=([A-Za-z0-9_]+)\}\r?\n', exported[marker.end():])
+    if not child or child[2] != child[1] + '_ArsenalMeshFreeBase':
+        raise RuntimeError('Invalid private donor reference in exported weapon setup.')
+
+    blocks = {}
+    depth = 0
+    name = None
+    body = []
+    option = ''
+    for line in source.splitlines():
+        code = line.split('//', 1)[0].strip()
+        begin = re.fullmatch(r'(.+?)\s*:\s*struct\.begin(?:\s+(\{[^{}]+\}))?', code)
+        if begin:
+            if depth == 0:
+                name = begin[1]
+                option = begin[2] or ''
+                if name in blocks:
+                    raise RuntimeError(f'Duplicate weapon setup donor: {name}')
+                body = []
+            else:
+                body.append(line)
+            depth += 1
+        elif code == 'struct.end':
+            if depth == 0:
+                raise RuntimeError('Unexpected struct.end in ZoneKit weapon setup CFG.')
+            depth -= 1
+            if depth == 0:
+                blocks[name] = (option, body)
+            else:
+                body.append(line)
+        elif depth:
+            body.append(line)
+        elif code:
+            raise RuntimeError(f'Unsupported top-level weapon setup CFG line: {code}')
+    if depth:
+        raise RuntimeError('Unclosed block in ZoneKit weapon setup CFG.')
+
+    def parent(name):
+        if name not in blocks:
+            raise RuntimeError(f'Missing weapon setup donor or ancestor: {name}')
+        options = blocks[name][0]
+        if not options:
+            return None
+        match = re.fullmatch(r'\{refkey=([A-Za-z0-9_]+)\}', options)
+        if not match:
+            raise RuntimeError(f'Unsupported weapon setup inheritance for {name}: {options}')
+        return match[1]
+
+    donor = marker[1]
+    chain = []
+    current = donor
+    while current:
+        if current in chain:
+            raise RuntimeError(f'Circular weapon setup ancestor: {current}')
+        chain.append(current)
+        current = parent(current)
+    chain.reverse()
+    base = child[2]
+    names = [f'{base}_Ancestor{i}' for i in range(len(chain) - 1)] + [base]
+    result = []
+    for index, name in enumerate(chain):
+        private_name = names[index]
+        ref = f' {{refkey={names[index - 1]}}}' if index else ''
+        result.extend([f'{private_name} : struct.begin{ref}', f'   SID = {private_name}'])
+        level = 0
+        skipped = False
+        skipping = False
+        sid_count = 0
+        for line in blocks[name][1]:
+            code = line.split('//', 1)[0].strip()
+            begin = re.match(r'.+?\s*:\s*struct\.begin\b', code)
+            if level == 0 and re.match(r'SID\s*=', code):
+                sid_count += 1
+                continue
+            if level == 0 and re.fullmatch(
+                    r'WeaponStaticMeshParts\s*:\s*struct\.begin(?:\s+\{[^{}]+\})?', code):
+                if name != donor:
+                    raise RuntimeError(f'Weapon setup ancestor {name} contains static meshes; '
+                                       'cannot safely isolate the donor.')
+                if skipped:
+                    raise RuntimeError(f'Duplicate static mesh list in donor {donor}.')
+                skipped = True
+                skipping = True
+                level = 1
+                continue
+            if skipping:
+                if begin:
+                    level += 1
+                elif code == 'struct.end':
+                    level -= 1
+                    if level == 0:
+                        skipping = False
+                continue
+            result.append(line)
+            if begin:
+                level += 1
+            elif code == 'struct.end':
+                level -= 1
+        if sid_count > 1 or (name == donor and sid_count != 1) or level:
+            raise RuntimeError(f'Invalid SID or static mesh structure in weapon setup {name}.')
+        result.extend(['struct.end', ''])
+    return '\n'.join(result) + '\n' + exported
+
+
 class Progress:
     """ZoneKit progress dialog without Cancel (a half-finished import is worse than waiting)."""
 
@@ -289,16 +453,29 @@ class Progress:
         return False
 
 
-def notify_completion(error=None):
-    status = 'failed' if error is not None else 'finished with warnings' if WARNINGS else 'complete'
+def notify_completion(error=None, release=None):
+    framework_required, command = release if release is not None else (False, None)
+    has_warnings = bool(WARNINGS) or (error is None and framework_required)
+    status = 'failed' if error is not None else 'finished with warnings' if has_warnings else 'complete'
     message = str(error) if error is not None else (
         f'{len(WARNINGS)} warnings. See the Output Log for details.' if WARNINGS
         else 'Import finished.')
     if error is None:
-        message += '\n\nPackage the mod in the Mod Editor, then test it in game.'
+        if framework_required:
+            message += ('\n\nPP Weapon Framework is required. If the mod descriptor changed, '
+                        'restart ZoneKit before packaging. Use Package Mod and wait for it to finish.')
+            if command:
+                message += f'\n\nThen enter this in the ZoneKit Python bar:\npy "{command}"'
+            else:
+                message += ('\n\nRegenerate the importer with Export All to create '
+                            'Arsenal/prepare_release.py, then run it after packaging.')
+            message += ('\n\nUse the verified release copy, not the original package. '
+                        'List PP Weapon Framework as a required Workshop item, then test in game.')
+        else:
+            message += '\n\nPackage the mod in the Mod Editor, then test it in game.'
     if unreal is not None:
         category = (unreal.AppMsgCategory.ERROR if error is not None else
-                    unreal.AppMsgCategory.WARNING if WARNINGS else unreal.AppMsgCategory.INFO)
+                    unreal.AppMsgCategory.WARNING if has_warnings else unreal.AppMsgCategory.INFO)
         unreal.EditorDialog.show_message(
             f'Arsenal import {status}', message, unreal.AppMsgType.OK, message_category=category)
 
@@ -460,6 +637,107 @@ def export_value_text(value):
     return value.export_text() if hasattr(value, 'export_text') else repr(value)
 
 
+def file_digest(path):
+    digest = hashlib.sha256()
+    with open(path, 'rb') as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+class ImportCache:
+    """Successful raw imports, checked against sources and final mod-owned packages."""
+    VERSION = 1
+    EXTENSIONS = ('.uasset', '.uexp', '.ubulk', '.m.ubulk', '.uptnl')
+
+    def __init__(self, content, mount, library, dirty_packages, code, engine):
+        self.content = os.path.abspath(content)
+        self.mount = mount.rstrip('/')
+        socket_mod_path(self.mount + '/CacheCheck', self.mount)
+        self.library = library
+        self.dirty_packages = dirty_packages
+        self.code = code
+        self.engine = engine
+        self.path = os.path.join(os.path.dirname(self.content), 'Arsenal', 'import_cache.json')
+        self.entries = {}
+        self.pending = {}
+        try:
+            with open(self.path, encoding='utf-8') as handle:
+                stored = json.load(handle)
+        except FileNotFoundError:
+            return
+        except (ValueError, UnicodeError) as error:
+            warn(f'Import cache is unreadable; assets will be imported again: {error}')
+            return
+        if (not isinstance(stored, dict) or stored.get('version') != self.VERSION
+                or not isinstance(stored.get('assets'), dict)):
+            warn('Import cache is incompatible; assets will be imported again.')
+            return
+        self.entries = stored['assets']
+
+    def signature(self, filename, settings):
+        return {'source': os.path.normcase(os.path.abspath(filename)), 'digest': file_digest(filename),
+                'settings': json.loads(json.dumps(settings)), 'code': self.code, 'engine': self.engine}
+
+    def snapshot(self, packages):
+        dirty = {str(package).casefold() for package in self.dirty_packages()}
+        result = {}
+        for package in packages:
+            socket_mod_path(package, self.mount)
+            if package.casefold() in dirty or not self.library.does_asset_exist(package):
+                return None
+            asset = self.library.load_asset(package)
+            if asset is None:
+                return None
+            relative = package[len(self.mount) + 1:].split('/')
+            base = os.path.join(self.content, *relative)
+            hashes = {}
+            for extension in self.EXTENSIONS:
+                try:
+                    hashes[extension] = file_digest(base + extension)
+                except FileNotFoundError:
+                    if extension == '.uasset':
+                        return None
+            result[package] = {'class': asset.get_class().get_path_name(), 'files': hashes}
+        return result
+
+    def current(self, package, signature):
+        if signature['settings'].get('skeleton_packages', {}) is None:
+            return None
+        entry = self.entries.get(package.casefold())
+        if (not isinstance(entry, dict) or entry.get('signature') != signature
+                or not isinstance(entry.get('outputs'), dict) or package not in entry['outputs']):
+            return None
+        outputs = self.snapshot(entry['outputs'])
+        if outputs is None or outputs != entry['outputs']:
+            return None
+        return list(outputs)
+
+    def stage(self, package, signature, outputs):
+        self.pending[package.casefold()] = (signature, sorted(set(outputs)))
+
+    def commit(self):
+        for key, (signature, packages) in self.pending.items():
+            if file_digest(signature['source']) != signature['digest']:
+                raise RuntimeError(f'Export source changed during import: {signature["source"]}. Import again.')
+            outputs = self.snapshot(packages)
+            if outputs is None:
+                self.entries.pop(key, None)
+                warn(f'Import cache not recorded for {key}: destination packages are missing or unsaved.')
+            else:
+                self.entries[key] = {'signature': signature, 'outputs': outputs}
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        partial = self.path + '.' + uuid.uuid4().hex + '.tmp'
+        try:
+            with open(partial, 'x', encoding='utf-8') as handle:
+                json.dump({'version': self.VERSION, 'assets': self.entries}, handle, indent=2)
+            os.replace(partial, self.path)
+        finally:
+            if os.path.exists(partial):
+                os.remove(partial)
+        self.pending.clear()
+
+
 class Importer:
     PARAMETER_DEFAULTS = {'D': 'Diffuse_VT', 'N': 'Normal_VT', 'RMA': 'RMAE_VT'}
     ADDITIVE_SETTINGS = ('ref_pose_seq', 'ref_pose_type', 'ref_frame_index', 'additive_anim_type')
@@ -469,6 +747,7 @@ class Importer:
         self.base_dir = base_dir
         self.plan = build_plan(manifest, base_dir)
         validate_inspect(manifest)
+        validate_retimed_sequences(manifest)
         self.overwrite = overwrite
         self.library = unreal.EditorAssetLibrary
         self.tools = unreal.AssetToolsHelpers.get_asset_tools()
@@ -476,6 +755,7 @@ class Importer:
         self.slot_overrides = {}
         self.game_materials = None
         self.counts = {}
+        self.import_cache = None
 
     def count(self, label):
         self.counts[label] = self.counts.get(label, 0) + 1
@@ -491,17 +771,100 @@ class Importer:
     def import_tasks(self, tasks):
         if not tasks:
             return []
-        self.tools.import_asset_tasks(tasks)
         done = []
+        cache = getattr(self, 'import_cache', None)
+        pending = []
+        signatures = {}
         for task in tasks:
+            if cache is not None:
+                filename = task.get_editor_property('filename')
+                package = (task.get_editor_property('destination_path').rstrip('/') + '/'
+                           + task.get_editor_property('destination_name'))
+                socket_mod_path(package, cache.mount)
+                signature = cache.signature(filename, self.import_settings(task))
+                signatures[package] = signature
+                current = None if self.overwrite else cache.current(package, signature)
+                if current is not None:
+                    done.extend(current)
+                    cache.stage(package, signature, current)
+                    self.count('unchanged imports kept')
+                    log(f'  unchanged: {package}')
+                    continue
+            pending.append(task)
+        if pending:
+            self.tools.import_asset_tasks(pending)
+        for task in pending:
             objects = list(task.get_editor_property('imported_object_paths'))
             if objects:
+                if cache is not None:
+                    package = (task.get_editor_property('destination_path').rstrip('/') + '/'
+                               + task.get_editor_property('destination_name'))
+                    outputs = [str(path).split('.', 1)[0] for path in objects]
+                    if package.casefold() not in {path.casefold() for path in outputs}:
+                        raise RuntimeError(f'Import did not produce the requested asset: {package}')
+                    # Unreal can report the mounted folder's own case.
+                    mount = self.manifest['game_root'].rstrip('/')
+                    if any(not path.casefold().startswith(mount.casefold() + '/') for path in outputs):
+                        raise RuntimeError(f'Import produced an asset outside the mod: {outputs}')
+                    outputs = [package if path.casefold() == package.casefold() else
+                               mount + path[len(mount):] for path in outputs]
+                    cache.stage(package, signatures[package], outputs)
                 self.count('imported')
                 done.extend(objects)
             else:
                 warn(f'Nothing was imported from {task.get_editor_property("filename")}')
                 self.count('failed')
+                if cache is not None:
+                    raise RuntimeError(f'Asset import failed: {task.get_editor_property("filename")}')
         return done
+
+    def import_settings(self, task):
+        options = task.get_editor_property('options')
+        factory = task.get_editor_property('factory')
+        settings = {'factory': factory.get_class().get_path_name() if factory else None}
+        if options is None:
+            return settings
+        settings['interchange_fbx'] = unreal.SystemLibrary.get_console_variable_bool_value(
+            'Interchange.FeatureFlags.Import.FBX')
+        fields = ('automated_import_should_detect_type', 'mesh_type_to_import', 'import_mesh',
+                  'import_as_skeletal', 'import_animations', 'import_materials', 'import_textures',
+                  'create_physics_asset')
+        settings['fbx'] = {name: str(options.get_editor_property(name)) for name in fields}
+        skeleton = options.get_editor_property('skeleton')
+        if skeleton is not None:
+            package = self.package_of(skeleton)
+            settings['skeleton'] = package
+            if package.startswith(self.import_cache.mount + '/'):
+                settings['skeleton_packages'] = self.import_cache.snapshot([package])
+        if options.get_editor_property('import_animations'):
+            data = options.get_editor_property('anim_sequence_import_data')
+            settings['animation'] = {name: str(data.get_editor_property(name)) for name in
+                                     ('preserve_local_transform', 'use_default_sample_rate', 'custom_sample_rate')}
+        return settings
+
+    def validate_sources(self):
+        sources = []
+        for kind in ('textures', 'ui_images', 'static_meshes', 'skeletal_mesh',
+                     'player_animations', 'weapon_animations', 'reticles'):
+            sources.extend(item[0] for item in self.plan.get(kind, []) if item[0])
+        missing = sorted({path for path in sources if not os.path.isfile(path)})
+        if missing:
+            raise RuntimeError('Export source files are missing. Run Blender Export All before importing:\n'
+                               + '\n'.join(missing))
+
+    def prepare_import_cache(self):
+        content = self.mod_content_folder()
+        if content is None:
+            raise RuntimeError('Cannot find the mod Content folder for incremental import.')
+        dirty = lambda: [package.get_path_name()
+                         for package in unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages()]
+        self.import_cache = ImportCache(
+            content, self.manifest['game_root'], self.library, dirty,
+            IMPORT_CACHE_CODE or file_digest(__file__), unreal.SystemLibrary.get_engine_version())
+
+    def commit_import_cache(self):
+        if self.import_cache is not None:
+            self.import_cache.commit()
 
     def task(self, filename, folder, name, options=None):
         task = unreal.AssetImportTask()
@@ -834,6 +1197,7 @@ class Importer:
         if not pending:
             return
         playback = {}
+        inspect_player = (self.manifest.get('inspect') or {}).get('player', {}).get('sequence', '')
         for _path, folder, name in pending:
             package = f'{folder}/{name}'
             if self.library.does_asset_exist(package):
@@ -869,20 +1233,101 @@ class Importer:
                 asset = self.library.load_asset(package)
                 if asset is None:
                     raise RuntimeError(f'Cannot restore animation settings after import: {package}')
-                self.restore_additive_settings(asset, settings)
+                if package.casefold() == inspect_player.casefold():
+                    self.restore_additive_settings(asset, settings, batch=True)
+                else:
+                    self.restore_additive_settings(asset, settings)
         finally:
             if interchange_enabled:
                 unreal.SystemLibrary.execute_console_command(None, flag + ' 1')
 
-    def restore_additive_settings(self, asset, settings):
+    def restore_additive_settings(self, asset, settings, *, batch=False):
         if all(asset.get_editor_property(key) == value for key, value in settings.items()):
             return
-        for key, value in settings.items():
-            asset.set_editor_property(key, value)
+        ordered = {key: settings[key] for key in sorted(settings, key=lambda name: name == 'ref_pose_seq')}
+        if batch:
+            # Avoid compressing an invalid intermediate state when enabling additive inspect.
+            asset.set_editor_properties(ordered)
+        else:
+            for key, value in ordered.items():
+                asset.set_editor_property(key, value)
+        mismatched = [key for key, value in settings.items()
+                      if asset.get_editor_property(key) != value]
+        if mismatched:
+            raise RuntimeError(f'Could not restore additive settings on {asset.get_path_name()}: '
+                               f'{", ".join(mismatched)}')
         if not self.library.save_loaded_asset(asset):
             raise RuntimeError(f'Could not save additive settings on {asset.get_path_name()}')
         log(f'  restored additive settings on {asset.get_name()}')
         self.count('additive settings restored')
+
+    def update_grip_pose(self):
+        path = validate_grip_pose(self.manifest)
+        if path is None:
+            return
+        sequence = self.library.load_asset(path)
+        if not isinstance(sequence, unreal.AnimSequence):
+            raise RuntimeError(f'Cannot load the exported grip pose: {path}')
+        socket_mod_path(self.package_of(sequence), self.manifest['game_root'])
+        if sequence.get_editor_property('additive_anim_type') != unreal.AdditiveAnimationType.AAT_NONE:
+            raise RuntimeError(f'The native grip pose must be nonadditive: {path}')
+        skeleton = self.skeleton(self.manifest['player_skeleton'])
+        if skeleton is None or sequence.get_editor_property('skeleton') != skeleton:
+            raise RuntimeError(f'The grip pose does not use the exported player skeleton: {path}')
+        name = f'AnimCollection_fp_{self.manifest["weapon"]}'.casefold()
+        targets = [package for package in self.mod_assets()['collection'].values()
+                   if package.rsplit('/', 1)[-1].casefold() == name]
+        if len(targets) != 1:
+            raise RuntimeError('Grip playback requires exactly one mod-owned primary animation collection.')
+        socket_mod_path(targets[0], self.manifest['game_root'])
+        collection = self.library.load_asset(targets[0])
+        if not isinstance(collection, unreal.PlayerFirearmAnimCollection):
+            raise RuntimeError(f'Cannot load the primary grip animation collection: {targets[0]}')
+        socket_mod_path(self.package_of(collection), self.manifest['game_root'])
+        original = collection.get_editor_property('weapon_animations').copy()
+        animations = original.copy()
+        poses = animations.get_editor_property('player_weapon_base_poses').copy()
+        fields = ('grip_idle', 'grip_aim_idle')
+        if all(poses.get_editor_property(field) == sequence for field in fields):
+            return
+        for field in fields:
+            poses.set_editor_property(field, sequence)
+        animations.set_editor_property('player_weapon_base_poses', poses)
+        expected = animations.export_text()
+        try:
+            collection.modify()
+            collection.set_editor_property('weapon_animations', animations)
+            if collection.get_editor_property('weapon_animations').export_text() != expected:
+                raise RuntimeError('native grip pose references did not read back correctly')
+            if not self.library.save_loaded_asset(collection):
+                raise RuntimeError('could not save native grip pose references')
+        except Exception:
+            collection.set_editor_property('weapon_animations', original)
+            if collection.get_editor_property('weapon_animations').export_text() != original.export_text():
+                raise RuntimeError('Could not restore the primary collection after a grip binding failure.')
+            raise
+        self.count('native grip poses bound')
+        log(f'  {collection.get_name()}: GripIdle and GripAimIdle <- {sequence.get_name()}')
+
+    def update_weapon_grip_pose(self):
+        path = validate_weapon_grip_pose(self.manifest)
+        if path is None:
+            return
+        sequence = self.library.load_asset(path)
+        if not isinstance(sequence, unreal.AnimSequence) or sequence.get_play_length() <= 0:
+            raise RuntimeError(f'Cannot load the exported weapon grip pose: {path}')
+        socket_mod_path(self.package_of(sequence), self.manifest['game_root'])
+        idle_path = path.rsplit('/', 1)[0] + f'/AS_{self.manifest["weapon"]}_fp_idle'
+        reference = self.library.load_asset(idle_path)
+        if not isinstance(reference, unreal.AnimSequence) or reference.get_play_length() <= 0:
+            raise RuntimeError(f'Weapon grip needs a mod-owned weapon idle reference: {idle_path}')
+        socket_mod_path(self.package_of(reference), self.manifest['game_root'])
+        if reference.get_editor_property('skeleton') != sequence.get_editor_property('skeleton'):
+            raise RuntimeError('Weapon grip and idle use different skeletons.')
+        if any(asset.get_editor_property('additive_anim_type') != unreal.AdditiveAnimationType.AAT_NONE
+               for asset in (sequence, reference)):
+            raise RuntimeError('Weapon grip and idle must be nonadditive.')
+        self.sync_weapon_root_motion(sequence, reference, path, 'Weapon grip')
 
     def import_skeletal_mesh(self):
         """Create SK_<weapon> (and its skeleton) from the exported armature before any animation needs it."""
@@ -1300,6 +1745,108 @@ class Importer:
             except Exception:
                 report['timing_skipped'] = True
 
+    def retime_recipe_montage(self, montage):
+        paths = validate_retimed_sequences(self.manifest)
+        if not paths:
+            return False
+        root = self.manifest['game_root']
+        package = socket_mod_path(self.package_of(montage), root)
+        setup = self.setup_module()
+        patcher = setup.load_patcher()
+        path = setup.mod_file(package, root.strip('/'))
+        # Loading a shorter sequence can clamp in-memory montage events. Read the original timeline before saving.
+        with open(path, 'rb') as handle:
+            original = handle.read()
+        header = patcher.Package(original)
+        if not any(path in paths for path, _names in header.referenced_packages()):
+            return False
+        timing = patcher.MontageTiming(original)
+        references = timing.reference_paths()
+        lengths = list(timing.lengths)
+        for index, sequence_path in enumerate(references):
+            if sequence_path not in paths:
+                continue
+            sequence = self.library.load_asset(sequence_path)
+            if not isinstance(sequence, unreal.AnimSequence):
+                raise RuntimeError(f'Generated animation is not a sequence: {sequence_path}')
+            lengths[index] = sequence.get_play_length()
+        if all(math.isclose(old, new, rel_tol=0, abs_tol=0.0001) for old, new in zip(timing.lengths, lengths)):
+            return False
+        reference = montage.get_first_anim_reference()
+        if reference is None or self.package_of(reference) != references[0]:
+            raise RuntimeError(f'Native and serialized montage sequence references differ: {package}')
+        data = timing.retime(lengths)
+        length = sum(duration / rate for duration, rate in zip(lengths, timing.rates))
+        slots = [str(name) for name in unreal.AnimationLibrary.get_montage_slot_names(montage)]
+        events = unreal.AnimationLibrary.get_animation_notify_events(montage)
+
+        def notify_signature(event):
+            payloads = [event.get_editor_property(name) for name in ('notify', 'notify_state_class')]
+            return (str(event.get_editor_property('notify_name')),
+                    *(asset.get_path_name() if asset is not None else None for asset in payloads))
+
+        signatures = [notify_signature(event) for event in events]
+        backups = os.path.join(self.base_dir, 'montage_timing_backups')
+        os.makedirs(backups, exist_ok=True)
+        backup = os.path.join(backups, os.path.basename(path) + '.' + uuid.uuid4().hex + '.bak')
+        shutil.copy2(path, backup)
+        temporary = path + '.' + uuid.uuid4().hex + '.tmp'
+        loaded = montage
+        try:
+            if not self.library.save_loaded_asset(montage, False):
+                raise RuntimeError(f'Cannot release generated-motion montage for retiming: {package}')
+            with open(temporary, 'xb') as handle:
+                handle.write(data)
+            os.replace(temporary, path)
+            if not setup.reload_packages([montage]):
+                raise RuntimeError('could not reload the retimed package')
+            result = self.library.load_asset(package)
+            if result is not None:
+                loaded = result
+            if (result is None or result.get_first_anim_reference() != reference
+                    or not math.isclose(result.get_play_length(), length, rel_tol=0, abs_tol=0.0001)
+                    or [str(name) for name in unreal.AnimationLibrary.get_montage_slot_names(result)] != slots):
+                raise RuntimeError('retimed length, sequence or slots did not read back')
+            actual = [notify_signature(event) for event in unreal.AnimationLibrary.get_animation_notify_events(result)]
+            if actual != signatures:
+                raise RuntimeError('retiming changed notify payloads')
+            if not self.library.save_loaded_asset(result, False):
+                raise RuntimeError('could not save the retimed montage')
+            with open(path, 'rb') as handle:
+                saved = patcher.MontageTiming(handle.read())
+            if not math.isclose(saved.length, length, rel_tol=0, abs_tol=0.0001):
+                raise RuntimeError('native save discarded the retimed length')
+            if saved.reference_paths() != references:
+                raise RuntimeError('native save changed montage sequence references')
+            expected = patcher.MontageTiming(data)
+            if len(saved.times) != len(expected.times) or any(
+                    not math.isclose(actual, wanted, rel_tol=0, abs_tol=0.0001)
+                    for actual, wanted in zip(saved.time_values(), expected.time_values())):
+                raise RuntimeError('native save changed retimed event/section positions')
+        except Exception as error:
+            try:
+                current = self.library.load_asset(package)
+                if current is not None:
+                    loaded = current
+                if not self.library.save_loaded_asset(loaded, False):
+                    raise RuntimeError('could not release the package for rollback')
+                with open(temporary, 'wb') as handle:
+                    handle.write(original)
+                os.replace(temporary, path)
+                if not setup.reload_packages([loaded]):
+                    raise RuntimeError('could not reload the restored package')
+            except Exception as restore_error:
+                raise RuntimeError(f'Could not restore montage timing: {package} ({restore_error}). '
+                                   f'Reopen ZoneKit without saving it; original backup: {backup}') from error
+            raise RuntimeError(f'Could not retime {package}: {error}. Original package restored; '
+                               'do not save the montage before retrying import.') from error
+        finally:
+            if os.path.exists(temporary):
+                os.remove(temporary)
+        self.count('generated-motion montages retimed')
+        log(f'  {montage.get_name()}: authored timeline {length:g}s; native event/section clip proportions retained')
+        return True
+
     def repoint_montage(self, montage, assets, report):
         try:
             tracks = list(montage.get_editor_property('slot_anim_tracks'))
@@ -1320,7 +1867,7 @@ class Importer:
                 start = float(segment.get_editor_property('anim_start_time'))
                 old_length = float(segment.get_editor_property('anim_end_time')) - start
                 segment.set_editor_property('anim_reference', new)
-                if new_length:
+                if new_length and self.package_of(new) not in validate_retimed_sequences(self.manifest):
                     segment.set_editor_property('anim_end_time', new_length)
                     if segment_index == 0 and track_index == 0 and old_length > 0:
                         ratio = (new_length - start) / old_length
@@ -1603,6 +2150,7 @@ class Importer:
             return False
         replaced = {}
         added = {}
+        updated = {}
         alias_lines = []
         created = []
         for field in COLLECTION_SID_MAPS:
@@ -1625,23 +2173,33 @@ class Importer:
                 return False
             aliases = planned_attachment_aliases(keys, attachments, plan) if field == 'attaching_by_sid' else {}
             missing = set()
+            empty = set()
             if field == 'attaching_by_sid':
                 present = {str(key) for key in keys} | set(plan.values()) | set(aliases)
                 missing = permanent - present
+                for key in keys:
+                    if str(key) in permanent and not self.structural_attach_complete(entries[key]):
+                        empty.add(str(key))
                 for item in attachments:
-                    if item.get('kind') == 'silencer' and item.get('sid') not in present:
+                    if (item.get('kind') == 'silencer' and item.get('sid') not in present
+                            and item.get('sid') not in permanent):
                         warn(f'{name}: the template has no silencer attach animation to copy for {item["sid"]}; '
                              'attaching it from the quick menu will not animate.')
-            if not plan and not aliases and not missing:
+            if not plan and not aliases and not missing and not empty:
                 continue
             by_name = {str(key): key for key in keys}
             copies = {}
+            generated = set()
             for sid, source in aliases.items():
                 pending = []
                 try:
                     copies[sid] = self.alias_attach_entry(entries[by_name[source]], source, sid, pending)
                 except Exception as error:
                     self.delete_created(pending)
+                    if sid in permanent:
+                        self.delete_created(created)
+                        raise RuntimeError(
+                            f'{name}: cannot copy structural install animations for {sid} ({error}).') from error
                     warn(f'{name}: cannot copy the {source} attach animations for {sid} ({error}); '
                          f'add an AttachingBySID entry for {sid} by hand.')
                 created.extend(pending)
@@ -1654,16 +2212,28 @@ class Importer:
                     del entries[key]
                 for sid, value in copies.items():
                     entries[type(by_name[aliases[sid]])(sid)] = value
-                for sid in sorted(missing):
-                    # Permanent technician parts have no player attach/detach montage.
-                    value = unreal.AttachDetachAnimations()
-                    entries[unreal.Name(sid)] = value
-                    copies[sid] = value
+                if field == 'attaching_by_sid':
+                    install = None
+                    # Native maps expose string keys; Name keys can duplicate the same logical SID.
+                    key_type = type(keys[0]) if keys else unreal.Name
+                    for sid in sorted(permanent):
+                        key = key_type(sid)
+                        if key in entries and self.structural_attach_complete(entries[key]):
+                            continue
+                        if install is None:
+                            install = self.structural_attach_entry(collection, created)
+                        value = install.copy()
+                        entries[key] = value
+                        generated.add(sid)
+                        if sid in present - set(aliases):
+                            updated.setdefault(field, {})[sid] = export_value_text(value)
+                        else:
+                            copies[sid] = value
                 internal.set_editor_property(field, entries)
             except Exception as error:
                 self.delete_created(created)
                 if permanent and field == 'attaching_by_sid':
-                    raise RuntimeError(f'{name}: cannot register structural attachment bindings.') from error
+                    raise RuntimeError(f'{name}: cannot register structural attachment bindings ({error}).') from error
                 warn(f'{name}: cannot replace {field} SID keys ({error}); changes were not applied.')
                 return False
             if plan:
@@ -1671,15 +2241,17 @@ class Importer:
             if copies:
                 added[field] = {sid: export_value_text(value) for sid, value in copies.items()}
                 alias_lines.extend(
-                    f'collection {field}: {sid} registered as a permanent structural part'
-                    if sid in missing else f'collection {field}: {sid} copied from {aliases[sid]}'
+                    f'collection {field}: {sid} registered with structural install animations'
+                    if sid in generated else f'collection {field}: {sid} copied from {aliases[sid]}'
                     for sid in copies)
-        if not replaced and not added:
+            for sid in updated.get(field, {}):
+                alias_lines.append(f'collection {field}: {sid} empty structural install entry repaired')
+        if not replaced and not added and not updated:
             return False
         try:
             collection.modify()
             collection.set_editor_property('internal_animations', internal)
-            if not self.collection_sids_match(collection, original, replaced, added):
+            if not self.collection_sids_match(collection, original, replaced, added, updated):
                 raise RuntimeError('magazine/attachment SID entries did not read back correctly')
             if not self.library.save_loaded_asset(collection):
                 raise RuntimeError('could not save the replaced magazine/attachment SID entries')
@@ -1695,6 +2267,64 @@ class Importer:
                 report['lines'].append(f'collection {field}: {source} -> {sid} (replaced)')
         report['lines'].extend(alias_lines)
         return True
+
+    @staticmethod
+    def structural_attach_complete(value):
+        attach = value.get_editor_property('attach_animation')
+        clips = [attach.get_editor_property(role) is not None for role in ('character', 'weapon')]
+        if any(clips) and not all(clips):
+            raise RuntimeError('Structural install animations need both character and weapon clips.')
+        return all(clips)
+
+    def structural_attach_entry(self, collection, created):
+        """Use a mod-owned raise pair to finish installing parts that have no native attach donor."""
+        package = self.package_of(collection)
+        mount = self.manifest['game_root'].rstrip('/')
+        if not re.fullmatch(r'/[A-Za-z0-9_]+', mount) or mount.lower() in ('/game', '/engine') or not (
+                package.lower().startswith(mount.lower() + '/')):
+            raise RuntimeError('Structural install animations require a mod-owned collection.')
+        equip = collection.get_editor_property('weapon_animations').get_editor_property('equip_weapon').copy()
+        if any(equip.get_editor_property(role) is None for role in ('character', 'weapon')):
+            raise RuntimeError(f'{package}: the weapon has no complete EquipWeapon animation pair.')
+        action = type(unreal.get_default_object(unreal.AnimNotify_AttachItem).get_editor_property(
+            'attach_action')).FINISH_REQUESTED_INSTALL_ATTACH
+        for role in ATTACH_ANIMATION_ROLES:
+            source = equip.get_editor_property(role)
+            if source is None:
+                continue
+            target = package + '_ArsenalInstall_' + role
+            new = not self.library.does_asset_exist(target)
+            montage = (self.library.duplicate_asset(self.package_of(source), target) if new
+                       else self.library.load_asset(target))
+            if montage is None or self.package_of(montage) != target:
+                raise RuntimeError(f'Cannot create structural install montage: {target}')
+            if new:
+                created.append(target)
+                if role != 'weapon':
+                    if float(montage.get_editor_property('sequence_length')) <= 0.03:
+                        raise RuntimeError(f'{target}: equip clip is too short for the install notify.')
+                    track = 'ArsenalInstall'
+                    unreal.AnimationLibrary.add_animation_notify_track(montage, track)
+                    notify = unreal.AnimationLibrary.add_animation_notify_event(
+                        montage, track, 0.03, unreal.AnimNotify_AttachItem)
+                    if notify is None or self.package_of(notify) != target:
+                        raise RuntimeError(f'{target}: could not create an owned install notify.')
+                    notify.set_editor_property('attach_action', action)
+                if not self.library.save_loaded_asset(montage):
+                    raise RuntimeError(f'Could not save structural install montage: {target}')
+            if role != 'weapon':
+                events = unreal.AnimationLibrary.get_animation_notify_events(montage)
+                finish = [event for event in events
+                          if (notify := event.get_editor_property('notify')) is not None
+                          and notify.get_class().get_name() == 'AnimNotify_AttachItem'
+                          and notify.get_editor_property('attach_action') == action]
+                if (len(finish) != 1 or self.package_of(finish[0].get_editor_property('notify')) != target
+                        or abs(unreal.AnimationLibrary.get_anim_notify_event_trigger_time(finish[0]) - 0.03) > 1e-5):
+                    raise RuntimeError(f'{target}: expected one owned FinishRequestedInstallAttach at 0.03 s.')
+            equip.set_editor_property(role, montage)
+        value = unreal.AttachDetachAnimations()
+        value.set_editor_property('attach_animation', equip)
+        return value
 
     def alias_attach_entry(self, value, source, sid, created):
         """Copy a donor AttachDetachAnimations value, pointing montages that spawn the donor at copies."""
@@ -1762,8 +2392,8 @@ class Importer:
                 warn(f'Could not delete {path}; delete it by hand.')
 
     @staticmethod
-    def collection_sids_match(collection, original, replaced, added=None):
-        """Check exact replacement keys/values, including preservation of existing targets."""
+    def collection_sids_match(collection, original, replaced, added=None, updated=None):
+        """Check exact replacements, additions and explicitly repaired legacy values."""
         internal = collection.get_editor_property('internal_animations')
         for field in COLLECTION_SID_MAPS:
             try:
@@ -1780,6 +2410,10 @@ class Importer:
                 expected.setdefault(sid, value)
             for sid, value in (added or {}).get(field, {}).items():
                 if sid in expected:
+                    return False
+                expected[sid] = value
+            for sid, value in (updated or {}).get(field, {}).items():
+                if sid not in expected:
                     return False
                 expected[sid] = value
             if after != expected:
@@ -1803,7 +2437,12 @@ class Importer:
             montage = self.library.load_asset(package)
             if montage is None:
                 continue
-            changed = self.repoint_montage(montage, assets, report)
+            changed = self.retime_recipe_montage(montage)
+            if changed:
+                montage = self.library.load_asset(package)
+                if montage is None:
+                    raise RuntimeError(f'Cannot reload retimed montage: {package}')
+            changed = self.repoint_montage(montage, assets, report) or changed
             if self.sync_attachment_notifies(montage, report) or changed:
                 updated += 1
         for package in sorted(assets['collection'].values()):
@@ -1864,6 +2503,8 @@ class Importer:
                 raise RuntimeError(f'Inspect montage already exists and is not Arsenal-generated: {entry["montage"]}. '
                                    'Move your authored montage before importing.')
             prepared.append((kind, entry, sequence, skeleton, existing))
+        for kind, entry, sequence, _skeleton, _existing in prepared:
+            self.configure_inspect_playback(sequence, entry, kind=kind)
         for kind, entry, sequence, skeleton, existing in prepared:
             target = entry['montage']
             name = target.rsplit('/', 1)[1]
@@ -1918,6 +2559,44 @@ class Importer:
                 if not self.library.delete_asset(staging):
                     raise RuntimeError(f'Could not remove inspect staging asset: {staging}. '
                                        'Remove it before packaging.')
+
+    def sync_weapon_root_motion(self, sequence, reference, path, label):
+        settings = {key: reference.get_editor_property(key) for key in (
+            'force_root_lock', 'root_motion_root_lock', 'enable_root_motion')}
+        if all(sequence.get_editor_property(key) == value for key, value in settings.items()):
+            return
+        sequence.set_editor_properties(settings)
+        mismatched = [key for key, value in settings.items()
+                      if sequence.get_editor_property(key) != value]
+        if mismatched:
+            raise RuntimeError(f'Could not configure {label.lower()} weapon root motion: ' + ', '.join(mismatched))
+        if not self.library.save_loaded_asset(sequence, False):
+            raise RuntimeError(f'Could not save {label.lower()} weapon root motion: {path}')
+        log(f'{label} weapon root motion matches idle: {path}')
+
+    def configure_inspect_playback(self, sequence, entry, *, kind='player'):
+        root = entry['montage'].rsplit('/Unique/', 1)[0]
+        weapon = self.manifest['weapon']
+        stem = f'fp_{weapon}' if kind == 'player' else f'{weapon}_fp'
+        reference_path = root + f'/Idle/AS_{stem}_idle'
+        reference = self.library.load_asset(reference_path)
+        if not isinstance(reference, unreal.AnimSequence) or reference.get_play_length() <= 0:
+            raise RuntimeError(f'Inspect needs a mod-owned {kind} idle reference: {reference_path}. '
+                               'Export and import the idle animation before inspect.')
+        if reference.get_editor_property('skeleton') != sequence.get_editor_property('skeleton'):
+            raise RuntimeError(f'Inspect idle reference has a different skeleton: {reference_path}')
+        if reference.get_editor_property('additive_anim_type') != unreal.AdditiveAnimationType.AAT_NONE:
+            raise RuntimeError(f'Inspect idle reference must be a full-pose animation: {reference_path}')
+        if kind == 'weapon':
+            self.sync_weapon_root_motion(sequence, reference, entry['sequence'], 'Inspect')
+            return
+        # WeaponLayer applies MainActionSlot as a mesh-space additive overlay.
+        self.restore_additive_settings(sequence, {
+            'additive_anim_type': unreal.AdditiveAnimationType.AAT_ROTATION_OFFSET_MESH_SPACE,
+            'ref_pose_type': unreal.AdditiveBasePoseType.ABPT_ANIM_FRAME,
+            'ref_frame_index': 0,
+            'ref_pose_seq': reference,
+        }, batch=True)
 
     @staticmethod
     def check_inspect_montage(montage, sequence, slot):
@@ -2219,10 +2898,54 @@ class Importer:
         if target_root is None:
             if distribution is not None:
                 raise RuntimeError('Could not find the mod Content folder for combined distribution.')
+            mod = self.manifest['game_root'].strip('/').split('/')[0]
+            setup_folder = os.path.join(source, 'ModGameData', mod, 'WeaponData', 'WeaponGeneralSetupPrototypes')
+            for folder, _dirs, files in os.walk(setup_folder):
+                for name in files:
+                    if name.lower().endswith('.cfg'):
+                        with open(os.path.join(folder, name), encoding='utf-8-sig') as handle:
+                            if handle.readline().startswith('// Arsenal mesh-free donor:'):
+                                raise RuntimeError('Could not find the mod Content folder to prepare the '
+                                                   'weapon setup; do not copy the intermediate CFG by hand.')
             warn(f'Could not find the mod folder on disk; copy "{source}" into the mod\'s Content folder by hand.')
             return
         copied = 0
+        kept = 0
         mod = self.manifest['game_root'].strip('/').split('/')[0]
+        prepared_setups = {}
+        setup_folder = os.path.join(source, 'ModGameData', mod, 'WeaponData', 'WeaponGeneralSetupPrototypes')
+        donor_source = None
+        for folder, _dirs, files in os.walk(setup_folder):
+            for name in files:
+                if not name.lower().endswith('.cfg'):
+                    continue
+                path = os.path.join(folder, name)
+                with open(path, encoding='utf-8-sig') as handle:
+                    text = handle.read()
+                if not text.startswith('// Arsenal mesh-free donor:'):
+                    continue
+                if donor_source is None:
+                    donor_path = os.path.join(unreal.Paths.project_dir(), 'Content', 'GameLite', 'GameData',
+                                              'WeaponData', 'WeaponGeneralSetupPrototypes.cfg')
+                    with open(donor_path, encoding='utf-8-sig') as handle:
+                        donor_source = handle.read()
+                prepared_setups[os.path.normcase(os.path.abspath(path))] = mesh_free_general_setup(text, donor_source)
+        replacement = self.manifest.get('replacement_weapon')
+        if replacement:
+            patches = os.path.join(target_root, 'GameLite', 'GameData', 'ItemPrototypes')
+            for folder, _dirs, files in os.walk(patches):
+                for name in files:
+                    if (name.lower().endswith('weaponreplacement.cfg')
+                            and not name.casefold().startswith(mod.casefold() + '_')):
+                        path = os.path.join(folder, name)
+                        with open(path, encoding='utf-8-sig') as handle:
+                            text = handle.read()
+                        if re.search(r'(?m)^\s*' + re.escape(replacement)
+                                     + r'\s*:\s*struct\.begin\b', text):
+                            raise RuntimeError(
+                                f'Obsolete replacement patch also modifies {replacement}: {path}. '
+                                'Back up and archive this old-mod CFG outside Content, then rerun the '
+                                'importer. It can override the current weapon text and settings.')
         if distribution is not None:
             if (distribution.get('mod') != mod
                     or distribution.get('weapon') != self.manifest['weapon']):
@@ -2247,6 +2970,13 @@ class Importer:
             destination = os.path.join(target_root, 'GameLite', os.path.relpath(folder, source))
             os.makedirs(destination, exist_ok=True)
             for name in files:
+                if (re.fullmatch(r'.+_(?:\w+)(?:WeaponReplacement|AttachmentCompatibility|Distribution)\.cfg',
+                                 name, re.IGNORECASE)
+                        and not name.casefold().startswith(mod.casefold() + '_')
+                        and os.path.relpath(folder, source).split(os.sep)[0].casefold() == 'gamedata'):
+                    warn(f'Skipped CFG patch for another mod: {os.path.join(folder, name)}. '
+                         'Old exports must not override the current weapon settings.')
+                    continue
                 if distribution is not None:
                     relative = os.path.relpath(os.path.join(folder, name), source).replace('\\', '/')
                     if re.fullmatch(r'GameData/ItemGeneratorPrototypes/' + re.escape(mod)
@@ -2258,10 +2988,31 @@ class Importer:
                             if not handle.read().startswith('// Generated by Arsenal.'):
                                 raise RuntimeError(f'Unexpected non-Arsenal distribution export: {relative}')
                         continue
-                shutil.copy2(os.path.join(folder, name), os.path.join(destination, name))
+                source_path = os.path.join(folder, name)
+                target_path = os.path.join(destination, name)
+                prepared = prepared_setups.get(os.path.normcase(os.path.abspath(source_path)))
+                if prepared is not None:
+                    data = prepared.encode('utf-8')
+                else:
+                    with open(source_path, 'rb') as handle:
+                        data = handle.read()
+                try:
+                    with open(target_path, 'rb') as handle:
+                        current = handle.read() == data
+                except FileNotFoundError:
+                    current = False
+                if current:
+                    kept += 1
+                    continue
+                if prepared is None:
+                    shutil.copy2(source_path, target_path)
+                else:
+                    with open(target_path, 'w', encoding='utf-8', newline='\n') as handle:
+                        handle.write(prepared)
                 copied += 1
-        log(f'  copied {copied} CFG files into {os.path.join(target_root, "GameLite")}')
+        log(f'  copied {copied} CFG files, kept {kept} unchanged in {os.path.join(target_root, "GameLite")}')
         self.counts['CFG files copied'] = copied
+        self.counts['unchanged CFG files kept'] = kept
 
     def tidy_empty_folders(self):
         """Delete folders the import left empty (e.g. a template weapon's folder after assets moved out)."""
@@ -2282,12 +3033,16 @@ class Importer:
 
     def run(self):
         log(f'Arsenal import for "{self.manifest["weapon"]}" (script version {ARSENAL_VERSION or "unknown"})')
+        self.validate_sources()
         validate_weapon_sockets(self.manifest)
         validate_world_mesh_sockets(self.manifest)
+        validate_grip_pose(self.manifest)
+        validate_weapon_grip_pose(self.manifest)
         players, weapons = self.manifest['player_skeleton'], self.manifest['weapon_skeleton']
         steps = [
             ('Checking framework dependencies', self.configure_required_plugins),
             ('Checking mod assets', self.ensure_setup),
+            ('Checking import cache', self.prepare_import_cache),
             ('Copying CFG files', self.copy_game_data),
             ('Importing weapon mesh', self.import_skeletal_mesh),
             ('Applying weapon sockets', self.apply_weapon_sockets),
@@ -2303,20 +3058,25 @@ class Importer:
              lambda: self.import_animations(self.plan['weapon_animations'], weapons)),
             ('Updating additive playback', self.update_additive_playback),
             ('Updating montages', self.update_montages),
+            ('Configuring weapon grip playback', self.update_weapon_grip_pose),
+            ('Binding native grip pose', self.update_grip_pose),
             ('Writing localisation', self.import_localization),
             ('Tidying empty folders', self.tidy_empty_folders),
-            ('Preparing release command', self.install_release_command),
         ]
-        with Progress(len(steps), f'Arsenal import: {self.manifest["weapon"]}') as progress:
+        with Progress(len(steps) + 1, f'Arsenal import: {self.manifest["weapon"]}') as progress:
             for index, (label, step) in enumerate(steps):
-                progress.step(f'{label} ({index + 1}/{len(steps)})')
+                progress.step(f'{label} ({index + 1}/{len(steps) + 1})')
                 step()
+            progress.step(f'Preparing release command ({len(steps) + 1}/{len(steps) + 1})')
+            release = self.install_release_command()
+        self.commit_import_cache()
         log('Arsenal import finished: ' + ', '.join(f'{count} {label}' for label, count in self.counts.items()))
+        return release
 
     def install_release_command(self):
         if not RELEASE_SOURCE:
             warn('Release command source is missing; regenerate this importer with Export All.')
-            return
+            return 'PP_weapon_framework' in self.manifest.get('required_plugins', []), None
         content = self.mod_content_folder()
         if content is None:
             raise RuntimeError('Cannot find the mod Content folder for the release command.')
@@ -2325,8 +3085,10 @@ class Importer:
         descriptor = os.path.join(os.path.dirname(content), mod + '.uplugin')
         module = types.ModuleType('arsenal_release_package')
         exec(compile(RELEASE_SOURCE, 'arsenal_release_package', 'exec'), module.__dict__)
+        _data, dependencies = module.read_descriptor(module.Path(descriptor))
         command = module.install(project, descriptor, RELEASE_SOURCE)
         log(f'After ZoneKit Package Mod finishes, run in its Python bar: py "{command}"')
+        return bool(dependencies), str(command)
 
     def ensure_setup(self):
         config = self.manifest.get('setup')
@@ -2391,13 +3153,13 @@ def _main(argv=None):
         importer.apply_weapon_sockets()
         log('Arsenal socket-only import finished.')
     else:
-        importer.run()
+        return importer.run()
 
 
 def main(argv=None):
     WARNINGS.clear()
     try:
-        _main(argv)
+        release = _main(argv)
     except Exception as error:
         if unreal is not None:
             unreal.log_error(f'Arsenal import failed: {error}')
@@ -2405,7 +3167,7 @@ def main(argv=None):
         raise
     else:
         if unreal is not None and '--dry-run' not in (sys.argv[1:] if argv is None else argv):
-            notify_completion()
+            notify_completion(release=release)
 
 
 if unreal is not None or __name__ == '__main__':
