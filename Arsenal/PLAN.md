@@ -279,6 +279,9 @@ remain pending.
   Every packaged entry matched its staged blob or LFS SHA-256; both Blender libraries
   opened and the extracted add-on registered, reloaded and unregistered in Blender 5.2.2.
   Python 3.11 grammar, JSON, 100 local documentation links and whitespace checks passed.
+- Linux CI exposed Windows-only test mocks for `CREATE_NO_WINDOW` and `os.startfile`.
+  The mocks now supply those attributes explicitly; production code and the 1.3.0
+  archive are unchanged. The version tag is not moved to rewrite a published source snapshot.
 - Upgrade placement is confirmed in game; the latest phantom-requirement fix and
   donor-specific gameplay animation/event, inspect and component-image acceptance
   remain separate. Existing generated scripts must be regenerated after updating.

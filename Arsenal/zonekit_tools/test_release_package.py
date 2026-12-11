@@ -102,7 +102,8 @@ class ReleaseTests(ReleaseFixture, unittest.TestCase):
     def test_native_error_text_with_zero_exit_is_failure_and_logged(self):
         result = subprocess.CompletedProcess([], 0, 'LogPakFile: Error: broken', '')
         log = self.root / 'native.log'
-        with patch.object(release.subprocess, 'run', return_value=result):
+        with patch.object(release.subprocess, 'CREATE_NO_WINDOW', 0, create=True), \
+                patch.object(release.subprocess, 'run', return_value=result):
             with self.assertRaisesRegex(RuntimeError, 'Native archive tool failed'):
                 release.run_tool(self.tool, ['-List'], log)
         self.assertIn('broken', log.read_text())
@@ -115,10 +116,12 @@ class ReleaseTests(ReleaseFixture, unittest.TestCase):
     def test_active_cook_and_process_query_failure_block_preparation(self):
         patch.stopall()
         active = subprocess.CompletedProcess([], 0, '{"Name":"UnrealPak.exe","ProcessId":123}', '')
-        with patch.object(release.subprocess, 'run', return_value=active):
+        with patch.object(release.subprocess, 'CREATE_NO_WINDOW', 0, create=True), \
+                patch.object(release.subprocess, 'run', return_value=active):
             with self.assertRaisesRegex(RuntimeError, 'still running'):
                 release.ensure_idle()
-        with patch.object(release.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'query')):
+        with patch.object(release.subprocess, 'CREATE_NO_WINDOW', 0, create=True), \
+                patch.object(release.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'query')):
             with self.assertRaises(subprocess.CalledProcessError):
                 release.ensure_idle()
 
@@ -147,7 +150,7 @@ class ReleaseTests(ReleaseFixture, unittest.TestCase):
                 patch.object(sys, 'argv', ['UnrealEditor', '-project=Stalker2.uproject']), \
                 patch.object(release, 'CONFIG', self.config), \
                 patch.object(release, 'prepare_release', return_value=self.root) as prepare, \
-                patch.object(release.os, 'startfile') as open_folder:
+                patch.object(release.os, 'startfile', create=True) as open_folder:
             release.run()
         prepare.assert_called_once_with(self.config)
         open_folder.assert_called_once_with(self.root)
@@ -157,7 +160,7 @@ class ReleaseTests(ReleaseFixture, unittest.TestCase):
                 patch.object(sys, 'argv', ['UnrealEditor', '-unattended']), \
                 patch.object(release, 'CONFIG', self.config), \
                 patch.object(release, 'prepare_release', side_effect=RuntimeError('Still cooking')), \
-                patch.object(release.os, 'startfile') as open_folder:
+                patch.object(release.os, 'startfile', create=True) as open_folder:
             with self.assertRaisesRegex(RuntimeError, 'FAILED: Still cooking'):
                 release.run()
         open_folder.assert_not_called()
