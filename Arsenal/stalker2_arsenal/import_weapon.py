@@ -706,6 +706,8 @@ def apply_materials(root, objects, use_alpha=False):
                 if not node.outputs['Normal'].is_linked:
                     nodes.remove(node)
             material['arsenal_textured'] = True
+            from .export_unreal import material_texture_signature
+            material['arsenal_template_material'] = json.dumps(material_texture_signature(material))
             built += 1
     return built
 

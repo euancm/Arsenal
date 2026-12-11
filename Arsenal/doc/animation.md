@@ -35,9 +35,11 @@ stays independently authored. Inspect is included by action assignment. Sparse r
 retain authored durations and receive short join blends. Missing stage channels inherit
 the configured Idle's first pose rather than dropping calibrated body controls to rest;
 explicit stage keys win, and incompatible modes still block export.
-The [overlap-blending design](<../../Animation Blending Brief.md>) remains work in progress:
-stage provenance and strict event-mapping foundations are implemented, but shortened overlaps,
-inline blend controls and automatic recipe preview are not yet enabled.
+Version 1.3.0 adds the two-track [Animation Recipes editor](exporting_animations.md#animation-recipes)
+with independent Action references, full-overlap crossfades and live preview.
+Gaps blend to the next clip's first pose by default; enable **Hold End Pose in Gap**
+on the outgoing clip in recipe **...** options to hold instead. Outer gaps still hold.
+Existing ZoneKit events are reused by default; opt into custom event editing when needed.
 New weapon and animation FBX imports strip Maya's `lockInfluenceWeights` metadata and its
 imported animation channels without touching existing scene data or other custom properties.
 Older projects need no matching keys for this unused metadata. Properties used by drivers

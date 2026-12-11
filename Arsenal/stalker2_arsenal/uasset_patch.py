@@ -492,11 +492,12 @@ class MontageTiming:
         for segment in self.segments:
             self.times.extend(self.field(segment, name, 'FloatProperty')
                               for name in ('StartPos', 'AnimEndTime', 'CachedPlayLength'))
-        self.links, self.events = [], []
+        self.links, self.events, self.event_times = [], [], []
         for section in self.children(self.root, 'CompositeSections', 'ArrayProperty'):
             self.link_times(section)
         events = self.children(self.root, 'Notifies', 'ArrayProperty') if 'Notifies' in self.root else []
         for event in events:
+            first_time = len(self.times)
             if 'MontageTickType' in event and self.scalar(event, 'MontageTickType', 'ByteProperty') != \
                     'EMontageNotifyTickType::Queued':
                 raise PatchError('Branching-point notify retiming is not supported')
@@ -514,6 +515,7 @@ class MontageTiming:
             # Instant notifies can retain stale, unlinked EndLink caches; they are not an event endpoint.
             self.events.append((event, end))
             self.times.append(self.field(event, 'Duration', 'FloatProperty'))
+            self.event_times.append(self.times[first_time:])
 
     def fname(self, position):
         if position < 0 or position + 8 > len(self.data):
@@ -629,8 +631,34 @@ class MontageTiming:
             paths.append(self.package.imports[-entry['outer'] - 1]['name'])
         return paths
 
-    def retime(self, lengths, *, stage_maps=None):
-        """Use proportional timing unless explicit maps are supplied for every native clip."""
+    def timeline_snapshot(self):
+        """Describe existing montage links in seconds, bound to these exact package bytes."""
+        events = []
+        for index, (event, end) in enumerate(self.events):
+            duration = self.scalar(event, 'Duration', 'FloatProperty')
+            events.append({
+                'index': index,
+                'guid': self.event_guid(event),
+                'name': self.scalar(event, 'NotifyName', 'NameProperty'),
+                'track': self.scalar(event, 'TrackIndex', 'IntProperty') if 'TrackIndex' in event else None,
+                'start': self.scalar(event, 'LinkValue', 'FloatProperty'),
+                'end': self.scalar(end, 'LinkValue', 'FloatProperty') if duration else None,
+            })
+        sections = self.children(self.root, 'CompositeSections', 'ArrayProperty')
+        return {
+            'version': 1,
+            'source_package_digest': hashlib.sha256(self.data).hexdigest(),
+            'unit': 'seconds',
+            'length': self.length,
+            'segments': [{'sequence': sequence, 'start': start, 'length': length, 'rate': rate}
+                         for sequence, start, length, rate in
+                         zip(self.reference_paths(), self.starts, self.lengths, self.rates)],
+            'sections': [self.scalar(section, 'LinkValue', 'FloatProperty') for section in sections],
+            'events': events,
+        }
+
+    def retime(self, lengths, *, stage_maps=None, event_positions=None, source_package_digest=None):
+        """Retime supported clips, optionally placing every notify in montage-local seconds."""
         if isinstance(lengths, (int, float)):
             lengths = [lengths]
         if len(lengths) != len(self.segments) or any(not math.isfinite(value) or value <= 0 for value in lengths):
@@ -639,18 +667,36 @@ class MontageTiming:
             if (not isinstance(stage_maps, (list, tuple)) or len(stage_maps) != len(self.segments)
                     or any(not isinstance(mapping, StageTimeMap) for mapping in stage_maps)):
                 raise PatchError('Stage-aware retiming requires an explicit map for every native clip')
-            source_package_digest = hashlib.sha256(self.data).hexdigest()
+            actual_digest = hashlib.sha256(self.data).hexdigest()
             for index, mapping in enumerate(stage_maps):
                 if not math.isclose(mapping.source_length, self.lengths[index], rel_tol=0, abs_tol=0.0001):
                     raise PatchError('Stage timing source duration differs from the original native clip')
                 if not math.isclose(mapping.target_length, lengths[index], rel_tol=0, abs_tol=0.0001):
                     raise PatchError('Stage timing target duration differs from the generated clip')
-                if mapping.source_package_digest != source_package_digest:
+                if mapping.source_package_digest != actual_digest:
                     raise PatchError('Stage timing requires the verified original source package fingerprint')
         starts, elapsed = [], 0
         for length, rate in zip(lengths, self.rates):
             starts.append(elapsed)
             elapsed += length / rate
+        overrides = {}
+        if event_positions is not None:
+            if source_package_digest != hashlib.sha256(self.data).hexdigest():
+                raise PatchError('Notify timing requires the verified original source package fingerprint')
+            if not isinstance(event_positions, (tuple, list)) or len(event_positions) != len(self.events):
+                raise PatchError('Explicit notify timing requires a position for every notify')
+            for position, (event, end) in zip(event_positions, self.events):
+                if not isinstance(position, dict) or set(position) != {'start', 'end'}:
+                    raise PatchError('Each notify position requires start and end fields')
+                start, finish = position['start'], position['end']
+                is_state = self.scalar(event, 'Duration', 'FloatProperty') > 0
+                if (not StageTimeMap.finite(start) or not 0 <= start <= elapsed or
+                        is_state and (not StageTimeMap.finite(finish) or not start < finish <= elapsed) or
+                        not is_state and finish is not None):
+                    raise PatchError('Invalid notify position or state duration')
+                overrides[id(event)] = start
+                if is_state:
+                    overrides[id(end)] = finish
         output = bytearray(self.data)
 
         def write(properties, name, value):
@@ -660,6 +706,8 @@ class MontageTiming:
             struct.pack_into('<f', output, field['offset'], value)
 
         def mapped(properties):
+            if id(properties) in overrides:
+                return overrides[id(properties)]
             index = self.scalar(properties, 'SegmentIndex', 'IntProperty')
             if stage_maps is not None:
                 source_time = (self.scalar(properties, 'LinkValue', 'FloatProperty') -
@@ -681,9 +729,18 @@ class MontageTiming:
             if self.scalar(segment, 'CachedPlayLength', 'FloatProperty'):
                 write(segment, 'CachedPlayLength', lengths[index])
         for properties, index in self.links:
+            time = mapped(properties)
+            if id(properties) in overrides:
+                if not starts[index] <= time <= starts[index] + lengths[index] / self.rates[index]:
+                    index = next(i for i, start in enumerate(starts)
+                                 if start <= time <= start + lengths[i] / self.rates[i])
+                field = self.field(properties, 'SegmentIndex', 'IntProperty')
+                if field['size'] != 4:
+                    raise PatchError('Unsupported montage timing segment index')
+                struct.pack_into('<i', output, field['offset'], index)
             write(properties, 'SegmentBeginTime', starts[index])
             write(properties, 'SegmentLength', lengths[index] / self.rates[index])
-            write(properties, 'LinkValue', mapped(properties))
+            write(properties, 'LinkValue', time)
         for event, end in self.events:
             if self.scalar(event, 'Duration', 'FloatProperty'):
                 duration = mapped(end) - mapped(event)
@@ -694,12 +751,37 @@ class MontageTiming:
         after = MontageTiming(result)
         if not math.isclose(after.length, elapsed, rel_tol=0, abs_tol=0.0001):
             raise PatchError('Retimed montage length did not read back')
+        if event_positions is not None:
+            for position, (event, end) in zip(event_positions, after.events):
+                actual_start = after.scalar(event, 'LinkValue', 'FloatProperty')
+                if not math.isclose(actual_start, position['start'], rel_tol=0, abs_tol=0.0001):
+                    raise PatchError('Notify start did not read back')
+                if position['end'] is not None:
+                    actual_end = after.scalar(end, 'LinkValue', 'FloatProperty')
+                    if (actual_end <= actual_start or
+                            not math.isclose(actual_end, position['end'], rel_tol=0, abs_tol=0.0001)):
+                        raise PatchError('Notify state end did not read back')
         return result
 
-    def time_values(self):
+    def event_guid(self, event):
+        field = event.get('Guid')
+        if field is None:
+            return None
+        if field['kind'] != 'StructProperty' or field['size'] != 16:
+            raise PatchError('Unsupported notify event GUID')
+        return self.data[field['offset']:field['offset'] + 16].hex()
+
+    def time_values(self, *, canonical_events=False):
         caches = {self.field(segment, 'CachedPlayLength', 'FloatProperty')['offset'] for segment in self.segments}
+        fields = self.times
+        if canonical_events:
+            guids = [self.event_guid(event) for event, _end in self.events]
+            if all(guid is not None for guid in guids) and len(set(guids)) == len(guids):
+                event_offsets = {field['offset'] for times in self.event_times for field in times}
+                fields = [field for field in fields if field['offset'] not in event_offsets]
+                fields += [field for _guid, times in sorted(zip(guids, self.event_times)) for field in times]
         return tuple(struct.unpack_from('<f', self.data, field['offset'])[0]
-                     for field in self.times if field['offset'] not in caches)
+                     for field in fields if field['offset'] not in caches)
 
 
 def describe(path):

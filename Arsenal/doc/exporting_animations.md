@@ -2,7 +2,7 @@
 
 The **6. Export** panel turns the actions on the Rigify rig back into STALKER 2 FBX files that use the original game skeletons (a player FBX and a weapon FBX per action).
 
-This guide follows **1.2.0**. The historical **1.1.0 ZIP** still has
+This guide follows **1.3.0**. The historical **1.1.0 ZIP** still has
 **5. Export**, without Action Mapping or the new mesh/texture and ZoneKit import caches.
 
 ## Steps
@@ -10,7 +10,7 @@ This guide follows **1.2.0**. The historical **1.1.0 ZIP** still has
 1. Select the generated rig (the one with the hidden retarget backup).
 2. Enter the weapon's English **Name** (4. Create Your Custom Weapon > Name & Description); normal file names use its lowercase letters and digits, e.g. "Cool Pistol" becomes `coolpistol`. Enter **Mod Name** in **1. Set Up**. To modify the selected vanilla item, enable **Weapon > Replace Base Weapon**: assets use `arsenal_<mod>_<name>` instead, while the item keeps its vanilla SID. See [replacement scope and setup](cfg_export.md#replacing-a-vanilla-weapon). The working folder supplies the default **Output Folder**, which can still be changed in Export.
 3. Keep each edited or replacement action's original name. The supported exception is a new [`inspect` action](#pp-weapon-framework-inspect). Other names without a donor animation are skipped with a warning (and listed as skipped in the summary); duplicate destinations and ambiguous donor files block export.
-4. Review [Action Mapping](#action-mapping) and assign the authored poses, motions and reload stages.
+4. Optionally enable **Use Action Mapping** and review [Action Mapping](#action-mapping) to assign the authored poses, motions and reload stages. With it off, only rig actions named after the template's original animations export.
 5. Press **Export All**. Checks run automatically; there is no export Refresh, All/None list, Template/Folder override or separate Validate step. Old saved action selections/overrides are ignored.
 
 The template supplies the weapon category and original animation folders. All matching rig
@@ -92,6 +92,13 @@ after your mod's assets are saved.
 Included in 1.2.0 as an experimental recipe workflow; donor-specific gameplay
 acceptance is still required.
 
+**Use Action Mapping**, at the top of the panel, enables the workflow. When it is off,
+export ignores mappings and recipes: every rig action named after an original template
+animation, including authored reloads and aimed/transition clips, exports directly, and
+no grip pose is rebound. The mapping is kept, so turning the switch back on restores it.
+New projects start with it off. Projects saved before this switch existed keep using a
+mapping they had already refreshed; turn it off for projects animated the traditional way.
+
 **5. Action Mapping** groups editable Rigify actions under collapsible Idle, Fire,
 Reload, Holster, Attach, Melee, Jam, Fire Mode and optional Inspect headers. Author the
 ingredients, not every runtime output. Each header shows assigned/total active slots,
@@ -126,7 +133,7 @@ Attach rows remain configuration-owned, with ambiguous native attach matches lef
 <a id="native-vertical-grips"></a>
 
 **Native vertical grips:** set the attachment's **Type** to **Grip**. Arsenal configures
-native grip routing; no base attachment selection is needed. Assign its
+native grip routing; no base attachment selection is needed. With **Use Action Mapping** on, assign its
 **grip idle** input under Idle;
 `idle_grip`, `grip_idle` and AREV's `Idle_EnGrip01_01` are recognized for a single grip.
 The mesh can include a barrel or handguard, but a **Barrel** classification alone does
@@ -145,6 +152,13 @@ sequence to both `weapon_animations.player_weapon_base_poses.grip_idle` and
 - For a newly generated weapon grip pose, the importer copies root-motion enablement,
   root-lock mode and forced root locking from the compatible mod-owned weapon Idle.
   This preserves the donor's playback contract without changing the authored tracks.
+- For recognized Viper-style full, tactical, increased and increased tactical reload
+  montages, the importer adds a missing `left_hand_curve` to the player and weapon
+  montage using the corresponding Viper reference key times scaled to montage length.
+  These are **linear starting keys**, not an exact copy of the Viper curve tangents.
+  Existing curves, including your edits, are left unchanged on reimport; if a reload
+  duration changes, review its existing curve timing manually. Other reload names are
+  reported for manual review.
 - The exported player reference may name a skeletal mesh rather than a Skeleton asset.
   Grip validation resolves its assigned skeleton using the same resolver as FBX import;
   this also supports the existing base-game lookup when the named mod copy is absent.
@@ -162,8 +176,9 @@ newly generated ZoneKit importer; older generated scripts do not contain this bi
 or the new weapon-pose requirement. A previously exported player pose alone is not
 enough. Re-export and regenerate the importer after this root-motion change; older
 scripts leave the new weapon grip's root lock at the FBX import default. Native
-player-pose import/save/reload was verified on disposable assets; the new weapon-pose
-playback settings and in-game behavior still need verification.
+player-pose import/save/reload was verified on disposable assets. The Viper project
+has since been tested in game with its mod-owned weapon graph, equip notify and
+reload curves edited as described below.
 
 The importer does not change animation Blueprints. If the mod-owned weapon AnimBP uses
 ordinary Idle directly, it also needs a grip branch. For example, Viper's original graph
@@ -177,7 +192,20 @@ lacks the weapon-idle selection present in M16. In your **mod-owned** Viper Anim
    wherever the original Viper weapon Idle was used, following the M16 wiring. Do not
    leave additional enum branches unconnected; remove unused branches or supply an
    appropriate compatible pose.
-3. Compile and save only the mod-owned Blueprint. Test the installed grip in idle and
+3. Follow AREV's post-slot grip branch: blend the mod-owned weapon grip pose onto
+   `jnt_l_hand` over `SlotsCached`, with the blend weight bound to
+   `FirearmData.WeaponLeftHandCurveValueInverse`. Select that branch for Grip and
+   retain `SlotsCached` for ordinary idle.
+4. On the mod-owned **player equip montage**, add a `WeaponAction` notify for
+   `Unlock Left Hand Idle` with **Is Unlocked** checked. The tested Viper notify
+   is at approximately 0.144 seconds; check the timing for your equip animation.
+5. Check or adjust `left_hand_curve` on the mod-owned player and weapon reload
+   montages. Arsenal initializes missing curves on recognized Viper-style reloads;
+   add any others manually. The tested Viper curves rise from 0 to 1 near the start, then return
+   to 0 at the appropriate hand-return point. Player and weapon timings can differ,
+   and each reload variant must be checked against its own animation. Preserve
+   existing authored curves unless they need editing.
+6. Compile and save only the mod-owned Blueprint. Test the installed grip in idle and
    during reload, then remove it and test ordinary idle and reload. Also check aiming,
    firing and hand tracking while turning. A correct asset preview does not prove that
    the game selects or composes the pose correctly.
@@ -185,20 +213,21 @@ lacks the weapon-idle selection present in M16. In your **mod-owned** Viper Anim
 Do not modify the shared base-game Blueprint or skeleton. Grip routing is separate from
 the underbarrel recipes below.
 
-The Viper retest confirms the installed grip sequence is distinct from ordinary Idle and
-is correctly referenced by both native grip fields, but Short Barrel still does not select
-the expected pose in game. Successful export/import is therefore not a grip-playback fix.
-Acceptance must cover installed-grip idle, leaving and returning to that pose during reload,
-and ordinary idle/reload after removal. Conditional grip reload blending remains unresolved;
-Arsenal must not bake a grip offset into ordinary reloads that also play without the grip.
+The user reports that the edited Viper grip idle works and that all four reload
+variants were adjusted and tested with the grip. The importer does not automate the
+Blueprint edits or equip notify; its scaled reload keys need adjustment for other weapons.
+Acceptance must also cover ordinary idle/reload after removal. Do not bake a grip
+offset into ordinary reloads that also play without the grip.
 
 For investigation in ZoneKit Play in Editor, the read-only developer
 [grip runtime probe](../zonekit_tools/probe_grip_runtime.py) logs the active idle type,
-hand blend gates, collection and grip references roughly ten times per second for 30 seconds. Start PIE, eject with
-F8, run `py "<absolute path to probe_grip_runtime.py>"` in the Output Log's **Cmd**
+hand blend gates, collection, grip references and the first active montage on the player
+instance roughly ten times per second for 30 seconds. It does not report every montage
+or linked animation instance. Start PIE, release the mouse with **Shift+F1**, run
+`py "<absolute path to probe_grip_runtime.py>"` in the Output Log's **Cmd**
 input, and return to PIE. Exercise idle and reload; the `ARSENAL_GRIP_TRACE` lines
 appear in the Output Log and ZoneKit log. No assets are saved. The probe is not a
-playback fix, and its live PIE capture still needs verification.
+playback fix. Montage capture has been verified in live PIE.
 
 Automatic matching handles casing, separators, common numbered names and the `unqeuip` typo;
 an unambiguous donor suffix `_01` or `-01` can also match an unnumbered action.
@@ -280,7 +309,158 @@ Missing or ambiguous ingredients produce explicit export warnings rather than si
 using an old derived action. Recognized extended/increased/large/huge outputs without
 a corresponding configured magazine can reuse standard stages with a fallback warning;
 a configured extended magazine must supply its own stages.
-Stages retain their authored durations, including optional Start. They require positive
+**Per-recipe timing.** Refresh Mapping initializes separate timing
+layouts for Reload and magazine Attach recipes, including existing mappings. The
+initial layout fits all stages proportionally to the original donor clip duration.
+These timeline additions ship in 1.3.0; reload the updated add-on before testing them.
+Previously packaged ZIPs and generated importers are not updated automatically.
+Full reload and tactical reload remain independent even when they share source actions.
+This migration can change the timing of an already-working generated reload; preview it
+before exporting. Existing authored actions are never rewritten.
+
+<a id="animation-recipes"></a>
+
+Click **Animation Recipes** in Action Mapping, or open the **Recipes** N-panel tab.
+Each recipe collapses independently. Its two tracks are visual lanes only: moving a
+clip between them never changes the generated animation or its event-review status.
+Full reload and tactical reload have independent Action references and timing.
+Initialization captures the mapped Actions; subsequent mapping-slot changes do not replace
+those references. Replace a clip explicitly, or reset that recipe to use the current mapping.
+
+The editor uses elapsed frames at a fixed **30 FPS**.
+Zero is the beginning: an End of 42 at 30 fps means 1.4 seconds (the generated Blender
+action spans frames 1 through 43). Stage boundaries use quarter-frame increments and
+the complete duration must be whole-frame. Increasing a stage range slows its complete
+source motion; decreasing it speeds it up. Gaps blend smoothly from the preceding clip's
+final pose to the next clip's first pose by default, without changing either clip's timing.
+In the recipe's **...** options, enable **Hold End Pose in Gap** on the outgoing clip to
+hold its final pose until the next clip starts instead. This setting is per clip and
+applies only to the gap after it; existing clips also default to blending.
+Overlaps still crossfade over their full intersection, without an artificial blend cap.
+Leading/trailing gaps hold the first/last pose. Multiple overlaps compose in start order;
+a later-starting clip takes over permanently. If it is entirely inside an earlier clip,
+its final pose holds after it ends rather than abruptly revealing the earlier motion.
+
+- Click or drag the ruler to scrub. The orange playhead follows Blender's current frame.
+- Click either lane's **+** and search for an existing Action. The reference starts at
+  the playhead; it does not duplicate animation data. Actions may be reused in any recipe.
+- Drag a clip's centre to move it, or either edge to stretch its complete motion.
+  Hold Shift for whole-frame snapping, including when moving a narrow clip.
+  Middle-click during a drag to switch its visual track.
+- Use a clip's **v** to replace its Action while preserving its span; **x** removes
+  only that reference, never the source Action. Narrow clips have the same controls
+  in the recipe's **...** options, alongside precise Start/End fields.
+- Click **Length** to scale all clip positions, durations and captured event timings
+  proportionally. Source Action keys are untouched. Moving a clip past the end extends
+  the recipe automatically; shortening a clip does not shrink the overall duration.
+- Release the mouse to apply a drag; **Esc** or right-click cancels it. **Ctrl-Z** undoes
+  an applied edit. Scroll the sidebar normally to reach other recipes.
+
+**New Recipe** creates an empty recipe for an unused output in the selected template.
+It starts at that donor's duration. Add at least one clip before preview/export.
+This binds existing gameplay outputs; it does not invent new animation slots or Blueprint
+routing. **Remove Custom Recipe** in **...** abandons a manually created recipe without
+deleting its source Actions.
+
+**Enable Preview** selects the only active recipe preview. Use Blender's normal timeline
+playback; the recipe drives the rig through a temporary Action using the export evaluator.
+Stage/duration edits rebuild the temporary action
+after a 0.25-second debounce; unchanged inputs reuse it. Source-action edits also invalidate
+the preview. An unfinished empty recipe does not prevent previewing another recipe.
+Invalid layouts clear the generated preview and report the error rather than showing stale motion.
+Click **Active Preview** again to restore the previous Action, scene range, frame and frame rate;
+saving, loading another file or disabling the add-on also stops the preview and discards
+unapplied drags. **Reset to Template Timing** in **...** restores an automatically generated
+recipe's original stage references and donor-fitted layout. Ordinary refresh preserves edits.
+Older non-30-FPS timelines migrate to 30 FPS on refresh, rounded to the supported frame grid;
+review their events again if custom event editing is enabled. Donor animation exports must also use 30 FPS.
+
+The old modal viewport overlay is no longer the normal editing interface. If an older version
+has already left a stuck overlay or repeated console errors, save and restart Blender before
+loading this updated source.
+
+**Existing event timings are reused by default.** Animation Recipes remain a work in progress,
+but custom motion layouts can export without loading montage files or confirming event review.
+The importer retains ZoneKit's current sounds, gameplay events and sections, adapting their
+clip-relative proportions when animation lengths change. Absolute timestamps are not frozen,
+and events do not automatically follow magazine-contact stages. Check sound/gameplay sync in game.
+Supported contiguous multi-segment montages can use this existing retiming path; unsupported
+native layouts and unrelated export/import errors still surface.
+
+Leave **Custom Event Timings (WIP)** off in **...**, or leave **Custom events (all recipes)**
+unchecked under **Sounds & gameplay events**, to use this default. Stored Blender captures
+and review state are retained but ignored for export and preview validation.
+For an existing project, reload the updated add-on, run **Export All**, and run the newly
+generated importer. There is no need to recapture montages for this mode.
+
+**Optional custom event editing (WIP):** enable **Custom Event Timings (WIP)** to edit captured
+events in Blender. This setting applies to all recipes and restores mandatory review for
+custom stage/event timing, along with the capture and fingerprint protections below.
+
+Newly generated ZoneKit setup scripts automatically capture the saved, mod-owned montages
+after copying, repointing and saving them. The snapshots are written to `recipe_montages.json`
+beside the exported donor files. With custom event editing enabled, Blender matches them to recipe timelines when
+Action Mapping initializes or refreshes, including timelines created later as inputs are assigned.
+Existing captures and edited event positions are never replaced automatically.
+
+In custom event mode, untouched donor-fitted layouts keep proportional event timing and export without requiring
+**Event Timing Reviewed**. Custom stage or event timings still require review; automatic
+capture does not mark them approved. Captured originals participate in the importer's
+repeat-import protection even before the captured event positions are edited.
+
+For a new mod using custom event editing, use a freshly generated setup script, then the normal import/retarget workflow.
+There is no montage file-selection step for supported captures. Unsupported montage layouts
+or failed captures are listed in the ZoneKit setup warnings/report.
+
+Expand **Sounds & gameplay events**, then **Player events** or **Weapon events**, to see
+captured markers and state bars. Drag a marker to move it; drag a state bar or either
+edge to move/stretch it. Click its name for precise frame values. Confirm **Event timing
+reviewed** in each group after checking custom timing.
+
+**Load saved events...** (also in **...**) remains available for older setup exports, additional montages and
+intentional changes made in ZoneKit. To capture those manually:
+
+1. In ZoneKit, save the mod-owned player and weapon montages that use this recipe's
+   exported sequences. Do not select a shared base-game montage.
+2. Load each saved `.uasset` into the recipe using **Load saved events...**
+   (the file picker is titled **Load Saved Mod Montage Events**).
+   The add-on reads it without modifying it and retains the original package snapshot
+   in the blend. Capture every montage using an edited sequence, not just the first one.
+
+After automatic or manual capture:
+
+1. Position the existing notify markers and notify-state endpoints in recipe frames.
+   Initial positions are proportional starting points, not inferred magazine-contact times.
+   Native montage playback rates are preserved; frame fields are sequence-local.
+2. Preview the motion, check sounds/contact/reload events, then confirm **Event Timing Reviewed**
+   for each captured montage. Timing edits invalidate confirmation; changes to source action
+   keys require another review before export.
+3. Run **Export All** to regenerate the FBXs and embedded importer, then run that new importer.
+   The importer applies the complete event placement from the captured original, even
+   when total duration is unchanged. Repeated imports do not compound previous retiming.
+
+Explicit event editing currently supports one slot containing one uncropped, non-looping,
+full-clip segment. Captures outside that restriction cannot use custom event editing; leave
+the mode off to reuse existing timing in supported multi-segment montages.
+Events, notify-state payloads and event counts are preserved; creating notifies or editing
+their payloads remains a ZoneKit operation. Section positions retain proportional timing.
+An event state must have a positive duration and stay within the output clip.
+Native notify arrays can reorder when markers cross; readback follows stable event
+identities rather than assuming array positions stay unchanged.
+
+Unsaved montage edits or changes made outside the last accepted recipe import block import.
+Save those intentional ZoneKit changes, reload the montage's events in Blender and review
+them again. Also reload the current saved montages before returning to custom event editing
+if imports in reuse mode have changed them. Accepted fingerprints are stored in `<mod>/Arsenal/recipe_timing.json`, outside
+`Content`; keep this journal for repeat imports. Resetting a recipe restores its stage
+layout and resets captured event positions proportionally from the original snapshots.
+Review them again after resetting; save a blend copy first to preserve your edits.
+
+Pistol one-handed and Deadeye reloads remain separate authored donor mappings. Ordinary
+two-handed stages are not guessed to be valid substitutes for those motions.
+
+Internal stage recipes without an initialized timing layout retain authored durations,
+including optional Start. They require positive
 quarter-frame durations and a whole-frame total, but need not have identical keyed
 channels. Stage recipes use the first frame of the configured **Idle** action for
 unkeyed transforms and mode channels, preserving body calibration in partial magazine
@@ -292,11 +472,10 @@ without shortening the complete motion or changing source keys. Actual IK/FK, co
 object or custom-channel discontinuities still fail: match the modes while preserving
 the intended pose, rather than merely changing an IK/FK slider.
 
-The [approved overlap-blending workflow](<../../Animation Blending Brief.md>) is still in
-development. Its source-range/fingerprint and strict event-mapping backend foundation exists,
-but opt-in overlap controls and cached recipe preview are not available yet. Current recipes
-still preserve duration as described above; existing projects need no migration.
-Authored stage ranges are not automatically treated as native event provenance.
+The [timeline workflow](<../../Animation Blending Brief.md>) uses explicit reviewed event
+positions: authored stage ranges are not automatically treated as native event provenance.
+Preview covers generated base motion, not native AnimBP/grip/procedural layers. Existing
+grip curves are not retimed by event edits; check their timing in ZoneKit.
 
 Imported Maya `lockInfluenceWeights` bone properties are skin-weight editing metadata,
 not IK/FK controls. New weapon and animation FBX imports discard this property and its
@@ -693,7 +872,9 @@ Mod-owned attachments and magazines explicitly bind `MeshInWorldPrototypeSID` to
 socket/bone-local mesh prototypes; first-person geometry is shared, not offset a second time.
 Configured attachment sockets take precedence over old vertex bindings when assembling a
 world preview. Variants remain separate rather than being permanently merged into the body.
-Referenced items keep their owner's world representation. Actual in-game default/upgrade
+Referenced items keep their owner's world representation unless **Override Mesh for This
+Weapon** is enabled; the override requires in-game first-person and world verification.
+Actual in-game default/upgrade
 component spawning and composed inventory icons still require acceptance for the chosen donor.
 
 After updating the add-on, **Export All**, run the newly generated importer and repackage.
@@ -722,6 +903,13 @@ current texture assignments. UI images are also refreshed. A texture that cannot
 import instead of leaving the old one in place. The mount point is the **Mod Name** (e.g.
 `/MonkeyMod`). Player/weapon skeletons come from the export settings; the standard material
 defaults are `MI_PBR_Weapons` and `PM_MetalSolid`. See [setup recovery](cfg_export.md#recovering-missing-zonekit-setup).
+
+Texture asset names replace punctuation such as periods with underscores; the exported PNG
+filenames are unchanged. If two textures would map to the same asset, rename one image in
+Blender and export again. Regenerate older import scripts to pick up this behavior.
+Managed material asset names similarly replace spaces and other unsupported characters with
+underscores; Blender material names and mesh slot matching are unchanged. If material names
+would map to the same asset or mesh slot, rename one material and export again.
 
 The latest generated setup/export and import scripts show an OK dialog when finished, with a
 success, warning or error category. Warnings are counted for that run; inspect the Output Log

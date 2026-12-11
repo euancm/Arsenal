@@ -1,10 +1,12 @@
 """Sample native grip state during ZoneKit Play in Editor; does not modify assets.
 
-Start PIE, eject with F8, and run in the Output Log's Cmd input:
+Start PIE, release the mouse with Shift+F1, and run in the Output Log's Cmd input:
     py "<absolute path to this file>"
 
 Return to PIE and exercise idle, reload and grip removal. The next 30 seconds of
-ARSENAL_GRIP_TRACE lines appear in the Output Log and the ZoneKit log.
+ARSENAL_GRIP_TRACE lines appear in the Output Log and the ZoneKit log. The active
+montage is only the first active montage on the sampled player instance; it does
+not include every montage or linked animation instance.
 """
 import json
 import time
@@ -29,6 +31,7 @@ def capture(character, instance, elapsed):
     if collection is not None:
         animations = _property(collection, 'weapon_animations')
         poses = _property(animations, 'player_weapon_base_poses')
+    montage = instance.get_current_active_montage()
     return {
         'seconds': round(elapsed, 2),
         'character': _path(character),
@@ -41,6 +44,8 @@ def capture(character, instance, elapsed):
         'collection': _path(collection),
         'grip_idle': _path(_property(poses, 'grip_idle')) if poses is not None else None,
         'grip_aim_idle': _path(_property(poses, 'grip_aim_idle')) if poses is not None else None,
+        'active_montage': _path(montage),
+        'montage_position': instance.montage_get_position(montage) if montage is not None else None,
     }
 
 

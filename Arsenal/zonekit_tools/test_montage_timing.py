@@ -38,7 +38,7 @@ class MontageTimingTests(unittest.TestCase):
                     ('/TestMod/Materials/mat' + suffix, ['mat' + suffix])])
 
     def fixture(self, *, count=1, start=0, rate=1, cross=False, link_method='Absolute', version=1013,
-                event_start=1.5, event_end=2.5, sections=None):
+                event_start=1.5, event_end=2.5, sections=None, events=None):
         names = []
 
         def name(value):
@@ -84,20 +84,24 @@ class MontageTimingTests(unittest.TestCase):
             integer('LoopingCount', 1)) for index in range(count)]
         track = fields(prop('SlotName', 'NameProperty', name('MainActionSlot')),
                        structure('AnimTrack', 'AnimTrack', fields(array('AnimSegments', 'AnimSegment', segments))))
-        event = fields(scalar('Duration', (1 if cross else event_end - event_start) / rate),
+        def notify(begin, end, guid=None):
+            return fields(scalar('Duration', (1 if cross else end - begin) / rate),
                        scalar('TriggerTimeOffset', -0.0001),
                        scalar('EndTriggerTimeOffset', 0.0001),
                        prop('Notify', 'ObjectProperty', struct.pack('<i', 3)),
                        prop('NotifyName', 'NameProperty', name('WeaponAction')),
                        structure('EndLink', 'AnimLinkableElement',
-                                 fields(link(4.5, 1) if cross else link(event_end))),
-                       link(3.5 if cross else event_start))
+                                 fields(link(4.5, 1) if cross else link(end))),
+                       structure('Guid', 'Guid', struct.pack('<IIII', guid, 0, 0, 0)) if guid is not None else b'',
+                       link(3.5 if cross else begin))
+        notifies = ([notify(begin, end, guid) for guid, begin, end in events] if events is not None
+                    else [notify(event_start, event_end)])
         stream = fields(
             scalar('SequenceLength', 4 * max(1, count) / rate), array('SlotAnimTracks', 'SlotAnimationTrack', [track]),
             array('CompositeSections', 'CompositeSection', [
                 fields(link(time, index)) for time, index in (
                     sections if sections is not None else [(4 * index + 0.5, index) for index in range(count)])]),
-            array('Notifies', 'AnimNotifyEvent', [event]))
+            array('Notifies', 'AnimNotifyEvent', notifies))
         data = struct.pack('<i', -1) + b'\0' + stream
 
         def package(value):
@@ -108,6 +112,17 @@ class MontageTimingTests(unittest.TestCase):
                 exports=[{'offset': 4, 'size': len(value) - 4}])
 
         return data, package
+
+    def test_native_notify_reordering_compares_times_by_stable_guid(self):
+        values = [(2, 2, 3), (1, 0.5, 1.5)]
+        data, package = self.fixture(events=values)
+        reordered, _package = self.fixture(events=list(reversed(values)))
+        with patch.object(patcher, 'Package', side_effect=package):
+            before, after = patcher.MontageTiming(data), patcher.MontageTiming(reordered)
+            self.assertNotEqual(before.time_values(), after.time_values())
+            self.assertEqual(before.time_values(canonical_events=True),
+                             after.time_values(canonical_events=True))
+            self.assertEqual(before.timeline_snapshot()['events'][0]['guid'], struct.pack('<IIII', 2, 0, 0, 0).hex())
 
     def test_retime_changes_only_known_times_and_preserves_payload_and_source(self):
         data, package = self.fixture()
@@ -298,6 +313,62 @@ class MontageTimingTests(unittest.TestCase):
         with patch.object(patcher, 'Package', side_effect=package):
             with self.assertRaisesRegex(patcher.PatchError, 'section order'):
                 patcher.MontageTiming(data).retime(3.5, stage_maps=[self.overlap_map(data)])
+
+    def test_explicit_notify_positions_move_state_across_clips_without_changing_payload(self):
+        data, package = self.fixture(count=2, rate=1.5)
+        digest = hashlib.sha256(data).hexdigest()
+        with patch.object(patcher, 'Package', side_effect=package):
+            before = patcher.MontageTiming(data)
+            output = before.retime([4, 4], event_positions=[{'start': 2, 'end': 3}],
+                                   source_package_digest=digest)
+            after = patcher.MontageTiming(output)
+            event, end = after.events[0]
+            self.assertEqual(after.scalar(event, 'LinkValue', 'FloatProperty'), 2)
+            self.assertEqual(after.scalar(end, 'LinkValue', 'FloatProperty'), 3)
+            self.assertEqual(after.scalar(event, 'SegmentIndex', 'IntProperty'), 0)
+            self.assertEqual(after.scalar(end, 'SegmentIndex', 'IntProperty'), 1)
+            self.assertEqual(after.scalar(event, 'Duration', 'FloatProperty'), 1)
+            self.assertEqual(after.scalar(event, 'NotifyName', 'NameProperty'), 'WeaponAction')
+            self.assertEqual(after.scalar(event, 'Notify', 'ObjectProperty'), 3)
+            self.assertEqual(after.reference_paths(), before.reference_paths())
+            self.assertEqual(before.data, data)
+            with self.assertRaisesRegex(patcher.PatchError, 'fingerprint'):
+                after.retime([4, 4], event_positions=[{'start': 2, 'end': 3}],
+                             source_package_digest=digest)
+
+    def test_timeline_snapshot_records_original_montage_and_event_identity(self):
+        data, package = self.fixture(count=2, rate=1.5, cross=True)
+        with patch.object(patcher, 'Package', side_effect=package):
+            snapshot = patcher.MontageTiming(data).timeline_snapshot()
+        self.assertEqual(snapshot['source_package_digest'], hashlib.sha256(data).hexdigest())
+        self.assertEqual(snapshot['unit'], 'seconds')
+        self.assertEqual([segment['sequence'] for segment in snapshot['segments']],
+                         ['/TestMod/Sequence', '/TestMod/Sequence'])
+        self.assertAlmostEqual(snapshot['segments'][1]['start'], 4 / 1.5, places=6)
+        self.assertEqual(snapshot['events'][0]['index'], 0)
+        self.assertEqual(snapshot['events'][0]['name'], 'WeaponAction')
+        self.assertAlmostEqual(snapshot['events'][0]['start'], 3.5 / 1.5, places=6)
+        self.assertAlmostEqual(snapshot['events'][0]['end'], 4.5 / 1.5, places=6)
+
+    def test_explicit_notify_positions_require_complete_valid_fingerprinted_edits(self):
+        for options in ({}, {'event_start': 2, 'event_end': 2}):
+            with self.subTest(options=options):
+                data, package = self.fixture(**options)
+                digest = hashlib.sha256(data).hexdigest()
+                with patch.object(patcher, 'Package', side_effect=package):
+                    timing = patcher.MontageTiming(data)
+                    for positions in ([], [{}], [{'start': math.nan, 'end': None}],
+                                      [{'start': 5, 'end': None}],
+                                      [{'start': 1, 'end': 1}]):
+                        with self.subTest(positions=positions), self.assertRaises(patcher.PatchError):
+                            timing.retime(4, event_positions=positions, source_package_digest=digest)
+                    valid = [{'start': 1, 'end': 2 if not options else None}]
+                    with self.assertRaisesRegex(patcher.PatchError, 'fingerprint'):
+                        timing.retime(4, event_positions=valid)
+                    after = patcher.MontageTiming(timing.retime(
+                        4, event_positions=valid, source_package_digest=digest))
+                    self.assertEqual(after.scalar(after.events[0][0], 'LinkValue', 'FloatProperty'), 1)
+                    self.assertEqual(timing.data, data)
 
 
 if __name__ == '__main__':

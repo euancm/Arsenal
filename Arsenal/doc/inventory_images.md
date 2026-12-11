@@ -46,7 +46,8 @@ The experimental inline texture-preview approach was withdrawn.
   **Upgrade image** previews, because those layers show the item on this weapon. They have no
   standalone preview: the attachment's own icon still comes from the game. Without an inventory
   layer, the compatible-attachment entry has an empty `WeaponSpecificIcon` and export warns.
-  No replacement attachment meshes or textures are exported.
+  No replacement attachment meshes or textures are exported unless **Override Mesh for
+  This Weapon** is enabled; the standalone icon still comes from the existing item.
 - **Render All Attachment Images** (in **Visual Setup > Images**) renders the **Inventory image**
   and **Upgrade image** of every listed attachment, custom or referenced, in one go, replacing
   their current images. Attachments without a mesh in the weapon scene are skipped with a
@@ -86,10 +87,13 @@ both attachment image families with **Render All Attachment Images**, and re-ren
 layers too; rendering the body alone preserves existing component artwork.
 These are static 2D layers, not a runtime depth buffer: changed replacement silhouettes can
 still need artwork review where a formerly occluding part is absent.
-The latest Viper test reports default-part overlap and retained handguard layers after
-cross-type replacements, plus first-person 3D overlap. The holdout fix addresses render
-occlusion, not whether the game removes an installed part's icon or first-person mesh.
-Correct images do not establish correct 3D part hiding.
+An earlier Viper test reported default-part overlap and retained handguard layers after
+cross-type replacements. The user now reports the 3D mesh-visibility issue appears fixed;
+the separate image-layer issue remains open. The holdout fix addresses render occlusion,
+not whether the game removes an installed part's icon. Export now adds generated, image-less
+framework slot parts to such upgrades so the native slot swap removes the replaced default's
+layer; see [Replacement behaviour](cfg_export.md#replacement-behaviour). This awaits
+in-game confirmation.
 
 Weapon and component **Inventory image** canvases use the size of the bundled template for
 the weapon type:

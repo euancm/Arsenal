@@ -174,7 +174,8 @@ class FireModeTests(unittest.TestCase):
                     self.assertIn(f'{animation_dir}/AnimBP_{name}_fp', attributes)
                     compatibility = files[os.path.join('GameLite', 'GameData', 'ItemPrototypes',
                                                         'Viper5Mod_viper5AttachmentCompatibility.cfg')]
-                    self.assertIn(f'[*] = {sid}', compatibility)
+                    self.assertRegex(compatibility, rf'\[\d{{4,}}\] = {sid}')
+                    self.assertNotIn('[*]', compatibility)
                     with patch.object(weapon_cfg, 'build_context', return_value=info):
                         weapon_cfg.write_cfg_files(None)
                     with open(os.path.join(folder, patch_path), encoding='utf-8') as handle:
@@ -620,6 +621,69 @@ class FireModeTests(unittest.TestCase):
             self.assertEqual([round(v, 3) for v in parameters['vectors']['SighAddColor(RGB)Int(A)']],
                              [0.333, 0.305, 0.305, 0.436])
 
+    def test_existing_scope_can_override_only_its_weapon_mesh(self):
+        mesh = bpy.data.objects.new('RDSMesh', bpy.data.meshes.new('RDSMesh'))
+        self.addCleanup(bpy.data.meshes.remove, mesh.data)
+        self.addCleanup(bpy.data.objects.remove, mesh)
+        item = self.cfg.attachments.add()
+        item.name, item.kind = 'RDS', 'scope'
+        item.use_existing, item.existing_sid = True, 'EN_ColimScope_1'
+        item.socket, item.mesh_object, item.override_mesh = 'ScopeSocket', mesh, True
+        item.donor_properties = json.dumps({'MeshPrototypeSID': 'DonorMesh',
+                                            'MeshInWorldPrototypeSID': 'DonorWorld',
+                                            'SomeDonorProperty': 'true'})
+        self.cfg.text_name = 'Test'
+        with tempfile.TemporaryDirectory() as folder:
+            export = SimpleNamespace(unreal_mount='TestMod', output_folder=folder)
+            scene = SimpleNamespace(arsenal_cfg=self.cfg, arsenal_export=export,
+                                    arsenal_setup=SimpleNamespace(working_folder=folder, mod_name='TestMod'),
+                                    stalker2_animation_importer=SimpleNamespace(weapon_name='udp', mesh_name='udp'))
+            with patch.object(weapon_cfg.animation_export, '_build_static_plan',
+                              return_value=(None, None, {}, [])), \
+                    patch.object(weapon_cfg.static_mesh, 'classify_meshes',
+                                 return_value=(Mesh('test'), {}, [(mesh, {'Weapon': 1})])), \
+                    patch.object(weapon_cfg, 'animation_folder', return_value='/Test/Animations'):
+                info = weapon_cfg.build_context(SimpleNamespace(scene=scene))
+            entry = info['attachments'][0]
+            self.assertEqual(entry['sid'], 'EN_ColimScope_1')
+            self.assertTrue(entry['mesh_override'])
+            mesh_sid = 'Guntest_MeshOverride_RDS'
+            setup = weapon_cfg.general_setup(info)
+            self.assertIn('AttachPrototypeSID = EN_ColimScope_1', setup)
+            self.assertEqual(setup.count(f'MeshPrototypeSID = {mesh_sid}'), 1)
+            self.assertEqual(setup.count(f'MeshInWorldPrototypeSID = {mesh_sid}'), 1)
+            self.assertNotIn('MeshPrototypeSID = DonorMesh', setup)
+            self.assertIn('SomeDonorProperty = true', setup)
+            prototypes = weapon_cfg.mesh_prototypes(info)
+            self.assertIn(f'SID = {mesh_sid}', prototypes)
+            self.assertIn(entry['mesh_path'], prototypes)
+            self.assertNotIn('EN_ColimScope_1', weapon_cfg.attach_prototypes(info))
+            self.assertNotIn('sid_items_EN_ColimScope_1', weapon_cfg.localization_json(info) or '')
+            self.assertEqual(weapon_cfg.compatible_attachment_sids(info)[0]['sid'], 'EN_ColimScope_1')
+            files = weapon_cfg.cfg_files(info)
+            compatibility = files[os.path.join('GameLite', 'GameData', 'ItemPrototypes',
+                                               'TestMod_testAttachmentCompatibility.cfg')]
+            self.assertIn('EN_ColimScope_1 : struct.begin {bpatch}', compatibility)
+            self.assertNotIn(mesh_sid, compatibility)
+            conflicting = self.cfg.attachments.add()
+            conflicting.name, conflicting.kind = 'Other', 'scope'
+            conflicting.use_existing, conflicting.existing_sid = True, mesh_sid
+            conflicting.socket = 'ScopeSocket'
+            with patch.object(weapon_cfg.animation_export, '_build_static_plan',
+                              return_value=(None, None, {}, [])), \
+                    patch.object(weapon_cfg.static_mesh, 'classify_meshes',
+                                 return_value=(Mesh('test'), {}, [(mesh, {'Weapon': 1})])), \
+                    patch.object(weapon_cfg, 'animation_folder', return_value='/Test/Animations'):
+                with self.assertRaisesRegex(RuntimeError, 'mesh prototype SIDs conflict'):
+                    weapon_cfg.build_context(SimpleNamespace(scene=scene))
+            self.cfg.attachments.remove(1)
+
+        with self.assertRaisesRegex(RuntimeError, 'separate mesh weighted'):
+            weapon_cfg.collect_attachments(self.cfg, [])
+        item.kind = 'grenade_launcher'
+        with self.assertRaisesRegex(RuntimeError, 'single-mesh static'):
+            weapon_cfg.collect_attachments(self.cfg, [(mesh, {'Weapon': 1})])
+
     def test_existing_launcher_exports_compatibility_without_redefining_assets(self):
         item = self.cfg.attachments.add()
         item.name, item.kind = 'M203', 'grenade_launcher'
@@ -644,7 +708,9 @@ class FireModeTests(unittest.TestCase):
                                   'TestMod_TestAttachmentCompatibility.cfg')]
         self.assertIn('EN_GLaunch_1 : struct.begin {bpatch}', patch)
         self.assertIn('FittingWeaponsSIDs : struct.begin {bpatch}', patch)
-        self.assertIn('[*] = GunTest', patch)
+        # Patch-file [*] overwrites retail rows from [0]; use this weapon's high explicit key.
+        self.assertRegex(patch, r'\[\d{4,}\] = GunTest')
+        self.assertNotIn('[*]', patch)
         self.assertNotIn('[0]', patch)
         self.assertNotIn('AttachM203', setup)
         image = bpy.data.images.new('M203 inventory layer', width=8, height=8, alpha=True)

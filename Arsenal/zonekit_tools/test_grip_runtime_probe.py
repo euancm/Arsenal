@@ -17,6 +17,12 @@ class Properties:
     def get_editor_property(self, name):
         return self.values[name]
 
+    def get_current_active_montage(self):
+        return self.values.get('active_montage')
+
+    def montage_get_position(self, montage):
+        return self.values['montage_position']
+
 
 class GripRuntimeProbeTests(unittest.TestCase):
     def test_capture_reports_live_selection_and_collection(self):
@@ -55,6 +61,22 @@ class GripRuntimeProbeTests(unittest.TestCase):
         self.assertIsNone(result['collection'])
         self.assertIsNone(result['grip_idle'])
         self.assertIsNone(result['grip_aim_idle'])
+        self.assertIsNone(result['active_montage'])
+        self.assertIsNone(result['montage_position'])
+
+    def test_capture_reports_player_montage_and_position(self):
+        montage = Properties('/Mod/player_equip')
+        instance = Properties(
+            '/Player/Anim', active_montage=montage, montage_position=0.25,
+            weapon_data=Properties(
+                has_weapon_in_hands=True,
+                firearm_data=Properties(idle_type='Grip', left_hand_curve_value_inverse=1.0,
+                                        is_left_hand_idle_unlocked=False)),
+            state_data=Properties(is_left_hand_busy=False),
+            collection_data=Properties(firearm_anim_collection=None))
+        result = probe.capture(Properties('/Player'), instance, 1)
+        self.assertEqual(result['active_montage'], '/Mod/player_equip')
+        self.assertEqual(result['montage_position'], 0.25)
 
     def test_missing_or_ambiguous_player_instances_are_explicit(self):
         class PlayerInstance:

@@ -220,6 +220,8 @@ struct.end
 ```
 
 _Note how every struct (`TemplateScope`, `Scope`, `AimingEffects`, etc.) has `{bpatch}`._
+_Caution: in a patch, these `[*]` rows replace entries `[0]` and `[1]` rather than appending;
+see the `[*]` caveat under [Arrays](#6-arrays)._
 
 ### 5. Removing Nodes (`removenode`)
 
@@ -270,8 +272,9 @@ Arsenal's explicit **Replace Base Weapon** mode follows this approach; see
 
 The same precaution applies to technician upgrades. A custom `UpgradePrototypeSID` needs an
 entry under each applicable technician's `NPCPrototypes.Upgrades`, including named inheritors.
-Patch both the NPC root and its nested `Upgrades` with `{bpatch}`, then append `[*]` structs
-containing `UpgradePrototypeSID` and an explicit `Enabled = true` or `false`. Preserve donor
+Patch both the NPC root and its nested `Upgrades` with `{bpatch}`, then add structs
+containing `UpgradePrototypeSID` and an explicit `Enabled = true` or `false` under explicit,
+unused high indices (see the `[*]` caveat under [Arrays](#6-arrays)). Preserve donor
 availability rather than replacing native lists or granting every technician access. Arsenal's
 generated importer combines these registrations across weapons into one patch per NPC profile;
 see [Technician availability](doc/cfg_export.md#technician-availability).
@@ -323,7 +326,13 @@ struct.end
 
 ## 6. Arrays
 
-- **Append**: `[*] = Value` adds to the end of an array.
+- **Append**: `[*] = Value` adds to the end of an array in a node's own definition or an
+  inheriting (`refkey`) definition.
+  - _Caveat_: inside a `{bpatch}` patch file, `[*]` rows are numbered from `[0]` per file and
+    overwrite the target's existing entries by index. Two Arsenal mods' technician patches
+    overwrote each other's rows, and even one mod's patch prevented vanilla upgrades (verified in
+    game). To add to a shared list from a patch, write explicit indices above the original ones,
+    preferably in a block unlikely to be used by other mods. Retail indices reach about `[1360]`.
 - **Inherited-array override attempt**: `{bskipref}` is documented as ignoring the original
   property definition, but do not assume it reliably clears every inherited array.
   - _Caveat_: on an item inheriting through `refurl`/`refkey`, a struct-level `{bskipref}` on a

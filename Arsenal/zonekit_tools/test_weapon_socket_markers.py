@@ -225,6 +225,50 @@ class MarkerTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'MissingSocket.*Refresh weapon sockets'):
             meshes.attachment_socket_markers(self.scene, self.rig)
 
+    def test_existing_mesh_override_is_exported_relative_to_its_socket(self):
+        from stalker2_arsenal import export_static_mesh as meshes
+        objects = []
+        for name, faces in [('Body', [(0, 1, 2)]), ('Sight', [(0, 1, 2), (0, 2, 3)])]:
+            data = bpy.data.meshes.new(name)
+            data.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0)], [], faces)
+            obj = bpy.data.objects.new(name, data)
+            self.scene.collection.objects.link(obj)
+            obj.parent = self.rig
+            obj.vertex_groups.new(name='Weapon').add([0, 1, 2, 3], 1, 'REPLACE')
+            objects.append(obj)
+        body, sight = objects
+        item = self.scene.arsenal_cfg.attachments.add()
+        item.name, item.kind, item.socket = 'Sight', 'scope', 'Muzzle'
+        item.use_existing, item.existing_sid, item.mesh_object = True, 'EN_ColimScope_1', sight
+        self.assertNotIn(sight, meshes.weapon_meshes(self.rig, self.scene))
+        item.override_mesh = True
+        main, _bones, others = meshes.classify_meshes(self.rig, self.scene, {'Weapon': 'jnt_offset'})
+        self.assertEqual(main, body)
+        self.assertEqual([obj for obj, _bones in others], [sight])
+        self.assertEqual(meshes.attachment_socket_markers(self.scene, self.rig)[sight],
+                         self.scene.arsenal_sockets.entries[0].marker)
+        marker = self.scene.arsenal_sockets.entries[0].marker
+        sight.matrix_world = sockets.marker_rest_matrix(marker) @ Matrix.Scale(1.5, 4)
+        bpy.context.view_layer.update()
+        expected = {meshes.attachment_stem('Body', 'Sight'),
+                    meshes.world_attachment_stem('Body', 'Sight')}
+
+        def verify(_context, obj, _path):
+            if obj.name in expected:
+                expected.remove(obj.name)
+                if obj.name == meshes.attachment_stem('Body', 'Sight'):
+                    self.assertLess((obj.data.vertices[1].co - Vector((1.5, 0, 0))).length, 0.0001)
+
+        with patch.object(meshes, 'write_static_mesh', side_effect=verify):
+            written, skipped = meshes.export_static_meshes(
+                bpy.context, self.rig, self.rig, {'Weapon': 'jnt_offset'}, 'rifle', self.folder.name)
+        self.assertFalse(expected)
+        self.assertFalse(skipped)
+        self.assertEqual(len(written), 4)
+        item.socket = 'MissingSocket'
+        with self.assertRaisesRegex(RuntimeError, 'MissingSocket.*Refresh weapon sockets'):
+            meshes.attachment_socket_markers(self.scene, self.rig)
+
     def test_world_mounts_reconstruct_custom_and_existing_attachments_at_rest(self):
         from stalker2_arsenal import export_static_mesh as meshes
         cfg = self.scene.arsenal_cfg

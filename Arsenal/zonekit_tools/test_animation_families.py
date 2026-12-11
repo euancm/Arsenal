@@ -34,10 +34,14 @@ class AnimationFamiliesTests(unittest.TestCase):
         self.scene = bpy.context.scene
         self.state = self.scene.arsenal_families
         self.state.slots.clear()
+        self.state.timelines.clear()
         self.state.sections.clear()
         self.state.initialized = False
+        if families.ENABLED_KEY in self.state:
+            del self.state[families.ENABLED_KEY]
         self.state.include_inspect = False
         self.state.generate_recipes = False
+        self.state.edit_event_timing = False
         self.cfg = self.scene.arsenal_cfg
         self.cfg.attachments.clear()
         self.cfg.magazines.clear()
@@ -52,6 +56,7 @@ class AnimationFamiliesTests(unittest.TestCase):
 
     def tearDown(self):
         self.state.slots.clear()
+        self.state.timelines.clear()
         self.state.sections.clear()
         self.state.initialized = False
         self.state.generate_recipes = False
@@ -558,7 +563,9 @@ class AnimationFamiliesTests(unittest.TestCase):
         self.assertEqual(planned[0].sources, (attach, self.idle, idle))
         self.assertIn('configured:scope:customdot:attach', consumed)
 
-    def test_authored_underbarrel_reload_override_prevents_a_competing_stage_recipe(self):
+    @patch.object(export, 'fbx_frame_rate', return_value=30)
+    @patch.object(export, 'fbx_take_duration', return_value=1)
+    def test_authored_underbarrel_reload_override_prevents_a_competing_stage_recipe(self, _duration, _fps):
         launcher = self.cfg.attachments.add()
         launcher.name, launcher.kind = 'Launcher', 'grenade_launcher'
         for name in ('remove_mag', 'insert_mag', 'bolt_rack', 'Idle_EnGL01_01'):
@@ -739,6 +746,24 @@ class AnimationFamiliesTests(unittest.TestCase):
         planned, _consumed = families.stage_recipes(self.scene, pairs, set())
         self.assertFalse(planned)
 
+    def test_pistol_special_reload_donors_remain_distinct_authored_inputs(self):
+        names = ('reload_one_hand', 'reload_increased_one_hand', 'reload_tactical_one_hand',
+                 'reload_increased_tactical_one_hand', 'reload_deadeye')
+        authored = {name: self.action(name) for name in names}
+        for name in ('remove_mag', 'insert_mag', 'bolt_rack'):
+            self.action(name)
+        pairs = self.pairs('reload_tactical', *names)
+        families.refresh(self.scene, self.rig, pairs)
+        recipes, _consumed = families.stage_recipes(self.scene, pairs, set())
+        self.assertEqual([recipe.name for recipe in recipes], ['reload_tactical'])
+        for name in names:
+            self.assertIsNone(families.magazine_recipe(name))
+            slot = self.state.slots['donor:' + name]
+            self.assertTrue(slot.active)
+            self.assertEqual(slot.action, authored[name])
+        self.assertEqual(families.magazine_recipe('mag_base_attach'), ('default', ('insert_mag',)))
+        self.assertEqual(families.magazine_recipe('mag_base_detach'), ('default', ('remove_mag',)))
+
     def test_optional_reload_start_precedes_only_empty_reload_stages(self):
         start = self.action('reload_start')
         remove = self.action('remove_mag')
@@ -766,6 +791,111 @@ class AnimationFamiliesTests(unittest.TestCase):
         self.assertEqual(families.recipe_warnings(self.scene, pairs, {plan.name.casefold() for plan in planned}), [])
         _plans, _replaced, warnings = families.overrides(self.scene, self.rig, consumed)
         self.assertFalse(any('Start (Optional)' in warning for warning in warnings))
+
+    def test_recipe_timelines_fit_donors_independently_preserve_edits_and_guard_export(self):
+        for name in ('remove_mag', 'insert_mag', 'bolt_rack'):
+            self.action(name)
+        pairs = self.pairs('reload', 'reload_tactical')
+        families.refresh(self.scene, self.rig, pairs)
+        saved_fps = self.scene.render.fps, self.scene.render.fps_base
+        self.scene.render.fps, self.scene.render.fps_base = 30, 1
+        try:
+            with patch.object(export, 'fbx_frame_rate', return_value=30), patch.object(
+                    export, 'fbx_take_duration', side_effect=lambda path: 1.4 if 'tactical' in path else 1.9):
+                families.refresh_timelines(self.scene, pairs)
+                full, tactical = self.state.timelines['reload'], self.state.timelines['reload_tactical']
+                self.assertEqual(full.end_frame, 57)
+                self.assertEqual(tactical.end_frame, 42)
+                self.assertEqual([(stage.start, stage.end) for stage in tactical.stages], [(0, 21), (21, 42)])
+                plans, _consumed = families.stage_recipes(self.scene, pairs, set())
+                recipe = next(plan for plan in plans if plan.name == 'reload_tactical')
+                with variants.resolved_plans(self.scene, self.rig, [(recipe, None, [])]) as resolved:
+                    self.assertEqual(tuple(resolved[0][0].frame_range), (1, 43))
+                tactical.stages[0].end = 18
+                families.refresh_timelines(self.scene, pairs)
+                self.assertEqual(tactical.stages[0].end, 18)
+                self.assertEqual(full.end_frame, 57)
+                with variants.resolved_plans(self.scene, self.rig, [(recipe, None, [])]) as resolved:
+                    self.assertEqual(tuple(resolved[0][0].frame_range), (1, 43))
+                self.state.edit_event_timing = True
+                with self.assertRaisesRegex(export.RecipeSkipped, 'notify placement'):
+                    with variants.resolved_plans(self.scene, self.rig, [(recipe, None, [])]):
+                        self.fail('Custom timing must not export without verified events.')
+                with variants.resolved_plans(self.scene, self.rig, [(recipe, None, [])], exporting=False) as resolved:
+                    self.assertEqual(tuple(resolved[0][0].frame_range), (1, 43))
+                families.refresh_timelines(self.scene, pairs, reset='reload_tactical')
+                self.assertEqual(tactical.stages[0].end, 21)
+                self.assertEqual(bpy.ops.anim.arsenal_reorder_recipe(
+                    recipe_name='reload_tactical', index=0, direction=1), {'FINISHED'})
+                reordered = next(plan for plan in families.stage_recipes(self.scene, pairs, set())[0]
+                                 if plan.name == 'reload_tactical')
+                self.assertEqual(reordered.sources, tuple(reversed(recipe.sources)))
+                self.assertEqual(families.recipe_timing(self.scene, reordered, exporting=False)['layout'],
+                                 [(0, 21), (21, 42)])
+                tactical.binding = 'changed donor'
+                with self.assertRaisesRegex(ValueError, 'reset its recipe'):
+                    families.refresh_timelines(self.scene, pairs)
+                self.assertTrue(tactical.active, 'Stale timelines must remain visible so the user can reset them.')
+                families.refresh_timelines(self.scene, pairs, reset='reload_tactical')
+        finally:
+            self.state.edit_event_timing = False
+            self.scene.render.fps, self.scene.render.fps_base = saved_fps
+
+    def test_recipe_preview_uses_layout_and_restores_action_frame_rate_and_range(self):
+        for name in ('remove_mag', 'insert_mag', 'bolt_rack'):
+            self.action(name)
+        pairs = self.pairs('reload_tactical')
+        families.refresh(self.scene, self.rig, pairs)
+        with patch.object(export, 'fbx_frame_rate', return_value=30), patch.object(
+                export, 'fbx_take_duration', return_value=1.4):
+            families.refresh_timelines(self.scene, pairs)
+        original = self.rig.animation_data.action
+        before = set(bpy.data.actions)
+        saved = self.scene.render.fps, self.scene.render.fps_base, self.scene.frame_start, self.scene.frame_end
+        try:
+            with patch.object(export, 'find_export_rig', return_value=(self.rig, None)), patch.object(
+                    export.importer, '_scan_library', return_value=(pairs, [], [], [])):
+                self.assertEqual(bpy.ops.anim.arsenal_variant_preview(recipe_name='reload_tactical'), {'FINISHED'})
+            self.assertEqual(self.scene.render.fps / self.scene.render.fps_base, 30)
+            self.assertEqual(tuple(self.rig.animation_data.action.frame_range), (1, 43))
+            variants.clear_previews(self.scene)
+            self.assertEqual(self.rig.animation_data.action, original)
+            self.assertEqual((self.scene.render.fps, self.scene.render.fps_base,
+                              self.scene.frame_start, self.scene.frame_end), saved)
+            self.assertEqual(set(bpy.data.actions), before)
+        finally:
+            variants.clear_previews(self.scene)
+
+    def test_donor_fitted_recipe_exports_exact_original_duration(self):
+        for name in ('remove_mag', 'insert_mag'):
+            self.action(name)
+        saved = (self.scene.render.fps, self.scene.render.fps_base,
+                 self.scene.frame_start, self.scene.frame_end)
+        self.scene.render.fps, self.scene.render.fps_base = 30, 1
+        self.scene.frame_start, self.scene.frame_end = 1, 43
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                donor, player, weapon = [str(Path(folder) / filename)
+                                         for filename in ('donor.fbx', 'player.fbx', 'weapon.fbx')]
+                export.export_fbx(bpy.context, self.rig, donor)
+                pairs = [('reload_tactical', donor, donor)]
+                families.refresh(self.scene, self.rig, pairs)
+                families.refresh_timelines(self.scene, pairs)
+                recipe = families.stage_recipes(self.scene, pairs, set())[0][0]
+                self.assertEqual(recipe.timeline.end_frame, 42)
+                bone = self.rig.pose.bones[0]
+                with patch.object(export, 'resolve_animation_mapping',
+                                  return_value=([(bone.name, bone.name, 'rot_loc')], [])):
+                    written, failures = export.run_exports(bpy.context, self.rig, self.rig, [
+                        (recipe, None, [('player', donor, player), ('weapon', donor, weapon)])])
+                self.assertEqual(failures, [])
+                self.assertEqual(written, [player, weapon])
+                for path in written:
+                    self.assertAlmostEqual(export.fbx_take_duration(path), 1.4, places=6)
+                self.assertEqual([tuple(action.frame_range) for action in recipe.sources], [(1, 5), (1, 5)])
+        finally:
+            (self.scene.render.fps, self.scene.render.fps_base,
+             self.scene.frame_start, self.scene.frame_end) = saved
 
     def test_optional_reload_start_is_first_after_refreshing_an_existing_mapping(self):
         families.refresh(self.scene, self.rig, [])
@@ -834,6 +964,42 @@ class AnimationFamiliesTests(unittest.TestCase):
         self.state.generate_recipes = False
         self.assertTrue(families.stage_recipes(self.scene, pairs, set())[0])
         self.assertTrue(families.pose_recipes(self.scene, pairs, set())[0])
+
+    @patch.object(export, 'fbx_frame_rate', return_value=30)
+    @patch.object(export, 'fbx_take_duration', return_value=1)
+    def test_disabled_action_mapping_exports_template_named_actions_only(self, _duration, _fps):
+        for name in ('remove_mag', 'insert_mag', 'bolt_rack'):
+            self.action(name)
+        authored = self.action('reload')
+        with tempfile.TemporaryDirectory() as output:
+            root = os.path.join(output, 'donor')
+            pair = ('reload',
+                    os.path.join(root, '_STALKER2', 'Animations', 'Player', 'smg', 'viper',
+                                 'Reload', 'AS_fp_viper_reload.fbx'),
+                    os.path.join(root, '_STALKER2', 'Animations', 'Weapons', 'smg', 'viper',
+                                 'AnimSequences', 'fp', 'Reload', 'AS_viper_fp_reload.fbx'))
+            families.refresh(self.scene, self.rig, [pair])
+            settings = self.scene.arsenal_export
+            basics = (settings, SimpleNamespace(weapon_name='viper'), self.rig, self.rig,
+                      'custom', os.path.join(output, 'export'), root)
+
+            def plan():
+                with patch.object(export, '_export_basics', return_value=basics), patch.object(
+                        export.importer, '_scan_library', return_value=([pair], [], [], [])):
+                    _rig, _backup, plans, errors = export._build_plans(bpy.context)
+                self.assertEqual(errors, 0)
+                return [action for action, _slot, _outputs in plans]
+
+            # Files refreshed before the switch existed keep their mapping.
+            self.assertTrue(self.state.enabled)
+            self.assertIsInstance(plan()[0], families.PlannedStages)
+            self.state.enabled = False
+            self.assertEqual(plan(), [authored])
+            self.assertNotIn('Action Mapping', [item.name for item in settings.actions])
+            self.assertIsNone(families.grip_slot(self.scene))
+            self.assertTrue(self.state.initialized)
+            self.state.enabled = True
+            self.assertIsInstance(plan()[0], families.PlannedStages)
 
     def test_derived_authored_reload_is_retained_but_not_a_selectable_input(self):
         self.state.generate_recipes = True
@@ -988,7 +1154,9 @@ class AnimationFamiliesTests(unittest.TestCase):
         planned, _consumed = families.pose_recipes(self.scene, pairs, set())
         self.assertEqual([plan.name for plan in planned], ['shoot_aim'])
 
-    def test_reload_recipe_planning_keeps_authored_actions_and_warns(self):
+    @patch.object(export, 'fbx_frame_rate', return_value=30)
+    @patch.object(export, 'fbx_take_duration', return_value=1)
+    def test_reload_recipe_planning_keeps_authored_actions_and_warns(self, _duration, _fps):
         self.state.generate_recipes = True
         remove = self.action('remove_mag')
         insert = self.action('insert_mag')
@@ -1033,6 +1201,10 @@ class AnimationFamiliesTests(unittest.TestCase):
         families.refresh(self.scene, self.rig, self.pairs('Shoot_01'))
         self.state.slots['core:shoot'].action = self.custom
         self.state.generate_recipes = True
+        timeline = self.state.timelines.add()
+        timeline.name, timeline.end_frame, timeline.fps = 'reload_tactical', 42, 30
+        stage = timeline.stages.add()
+        stage.slot_key, stage.start, stage.end = 'core:remove_mag', 0, 18
         with tempfile.TemporaryDirectory() as output:
             path = str(Path(output) / 'families.blend')
             bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
@@ -1047,6 +1219,10 @@ class AnimationFamiliesTests(unittest.TestCase):
                 self.assertTrue(slot.overridden)
                 self.assertEqual(slot.target, 'Shoot_01')
                 self.assertTrue(scene.arsenal_families.generate_recipes)
+                loaded_timeline = scene.arsenal_families.timelines['reload_tactical']
+                self.assertEqual(loaded_timeline.end_frame, 42)
+                self.assertEqual(loaded_timeline.stages[0].slot_key, 'core:remove_mag')
+                self.assertEqual(loaded_timeline.stages[0].end, 18)
             finally:
                 objects = list(scene.objects)
                 bpy.data.scenes.remove(scene)

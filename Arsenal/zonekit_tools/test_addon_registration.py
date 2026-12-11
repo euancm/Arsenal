@@ -24,7 +24,7 @@ class AddonRegistrationTests(unittest.TestCase):
             'arsenal_setup', 'arsenal_ui', 'arsenal_inventory', 'arsenal_sockets', 'arsenal_variants',
             'arsenal_families',
         )
-        for _ in range(2):
+        for iteration in range(2):
             addon.register()
             try:
                 for name in properties:
@@ -40,6 +40,9 @@ class AddonRegistrationTests(unittest.TestCase):
             self.assertNotIn(addon.animation_variants.clear_saved_previews, bpy.app.handlers.save_pre)
             for name in properties:
                 self.assertFalse(hasattr(bpy.types.Scene, name), name)
+            if iteration == 0:
+                del addon.variant_editor.recipe_sidebar
+                del addon.variant_editor.recipe_timeline_ui
             importlib.reload(addon)
 
     def test_relative_imports_exist(self):

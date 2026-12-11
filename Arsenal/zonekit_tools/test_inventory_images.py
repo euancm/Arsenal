@@ -1565,6 +1565,20 @@ class InventoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             info['output_root'] = folder
             self.source.arsenal_export.output_folder = folder
+            donor_root = Path(folder, 'donor')
+            donor_root.joinpath('Textures').mkdir(parents=True)
+            image = bpy.data.images.new('SM_smg_vip_D', 2, 2)
+            image.filepath_raw = str(donor_root / 'Textures' / 'SM_smg_vip_D.png')
+            image.file_format = 'PNG'
+            image.save()
+            bpy.data.images.remove(image)
+            (donor_root / 'materials.json').write_text(
+                json.dumps({'MI_smg_vip': {'Diffuse_VT': 'Textures/SM_smg_vip_D.png'}}), encoding='utf-8')
+            material = bpy.data.materials.new('MI_smg_vip')
+            self.body.data.materials.append(material)
+            import_weapon.apply_materials(str(donor_root), [self.body])
+            del material['arsenal_template_material']
+            self.source.stalker2_animation_importer.animation_root = str(donor_root)
             static = os.path.join(folder, 'SM_Test.fbx')
             Path(static).touch()
             animations = Path(folder, '_STALKER2', 'Animations', 'Weapons', 'pt', 'test', 'AnimSequences', 'fp')
@@ -1589,6 +1603,9 @@ class InventoryTests(unittest.TestCase):
                     export_unreal.write_unreal_import(bpy.context, animation_paths=[str(fresh) + '.missing'])
             manifest = json.loads(Path(folder, 'import_test.json').read_text(encoding='utf-8'))
             self.assertEqual(len(manifest['ui_images']), 4)
+            self.assertEqual(manifest['game_materials'], ['MI_smg_vip'])
+            self.assertEqual(manifest['materials'], [])
+            self.assertEqual(manifest['textures'], [])
             self.assertEqual(manifest['animations']['player'], [])
             self.assertEqual(manifest['animations']['weapon'], [fresh.relative_to(folder).as_posix()])
             self.assertEqual(manifest['world_mesh_sockets'], world_sockets)

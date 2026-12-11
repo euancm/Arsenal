@@ -139,6 +139,44 @@ def hide_rules(info, rows):
     return rules
 
 
+def slot_companions(info, row):
+    """Generated framework parts that let a cross-family replacement occupy the default's slot.
+
+    Hide lists only hide 3D meshes, so a Grip or Silencer that replaces a preinstalled Barrel,
+    Handguard or Stock leaves that default's inventory/upgrade picture layer drawn. Installing
+    an invisible, image-less part of the same framework family evicts the default natively.
+    """
+    attachments = info.get('attachments', ())
+    by_sid = {item['sid']: item for item in attachments}
+    installed = [by_sid[sid] for sid in row['values']['attachments'] if sid in by_sid]
+    owned = [item for item in installed if not item.get('existing_sid')]
+    label = row['settings'].name + ' replaces'
+    targets, _static = hide_targets(info, row['settings'].replace_default_mesh, label)
+    for item in owned:
+        more, _static = hide_targets(info, item['settings'].hide_default_mesh, item['name'] + ' replaces')
+        targets += [sid for sid in more if sid not in targets]
+    occupied = {item['kind'] for item in installed}
+    families = []
+    for sid in targets:
+        target = by_sid[sid]
+        family = target['kind']
+        if (family in FRAMEWORK_TEMPLATES and target.get('preinstalled')
+                and family not in occupied and all(family != entry[0] for entry in families)):
+            families.append((family, target))
+    taken = {item['sid'] for item in attachments}
+    result = []
+    for family, target in families:
+        source = next((item for item in owned if item.get('mesh_path')), target)
+        sid = f'{row["sid"]}_{family.title()}Slot'
+        if sid in taken:
+            raise RuntimeError(f'Upgrade "{row["settings"].name}": generated slot part "{sid}" '
+                               'collides with an attachment SID.')
+        result.append({'sid': sid, 'kind': family, 'template': FRAMEWORK_TEMPLATES[family],
+                       'mesh_sid': source['sid'], 'socket': source['socket'],
+                       'hidden_by': list(row['values']['attachments']), 'replaces': target['sid']})
+    return result
+
+
 def validate_donor(item, template):
     from .weapon_cfg import ATTACHMENT_KINDS
     framework = FRAMEWORK_TEMPLATES.get(item.kind)

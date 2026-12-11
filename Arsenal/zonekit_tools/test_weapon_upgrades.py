@@ -4,6 +4,7 @@ blender --background --factory-startup --python-exit-code 1 --python test_weapon
 """
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -69,6 +70,7 @@ class UpgradeTests(unittest.TestCase):
         items.clear()
         first, second = items.add(), items.add()
         first.name, second.name = 'ShortBarrel', 'RailedHandguard'
+        first.vertical, second.vertical = 'Top', 'Down'
         first.template_sid = second.template_sid = 'GunUDP_Upgrade_Attachment_Laser'
         second.blocking = 'ShortBarrel'
         rows = {row['settings'].name: row for row in weapon_upgrades.collect(self.info)}
@@ -89,6 +91,7 @@ class UpgradeTests(unittest.TestCase):
         items.clear()
         first, second = items.add(), items.add()
         first.name, second.name = 'FoldingStock', 'Buttcap'
+        first.vertical, second.vertical = 'Top', 'Down'
         first.template_sid = second.template_sid = 'GunUDP_Upgrade_Attachment_Laser'
         first.interchangeable = 'Buttcap'
         rows = {row['settings'].name: row for row in weapon_upgrades.collect(self.info)}
@@ -114,6 +117,8 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(weapon_upgrades.technician_upgrades(self.info), [])
         self.assertNotIn('GunTest_Upgrade_StandardHandguard', weapon_cfg.general_setup(self.info))
         self.assertEqual(len(items), 1)
+        self.assertEqual(bpy.ops.object.arsenal_cfg_upgrade_edit(action='ADD'), {'FINISHED'})
+        self.assertEqual((items[1].horizontal, items[1].vertical), (0, 'Top'))
 
     def test_native_scope_rail_gate_maps_to_custom_tree_and_rejects_missing_gate(self):
         self.cfg.setup_template = 'TemplateSMG'
@@ -124,6 +129,8 @@ class UpgradeTests(unittest.TestCase):
             'RequiredUpgradeIDs': {'[0]': rail.template_sid}})
         duplicate = items.add()
         duplicate.name, duplicate.template_sid = 'RailedHandguard', rail.template_sid
+        duplicate.target_part = 'Handguard'
+        duplicate.horizontal, duplicate.vertical = 0, 'Top'
         text = weapon_cfg.general_setup(self.info)
         self.assertIn('RequiredUpgradeIDs : struct.begin\n', text)
         self.assertIn('[0] = GunTest_Upgrade_Attachment_Rail', text)
@@ -184,9 +191,18 @@ class UpgradeTests(unittest.TestCase):
                 files = weapon_upgrades.files(self.info)
                 text = '\n'.join(files.values())
                 self.assertEqual(text.count('SID = GunTest_Upgrade_'), len(rows))
+                upgrade_text = next((value for path, value in files.items()
+                                     if path.endswith('UpgradePrototypes.cfg')), '')
+                self.assertNotIn('refurl=', upgrade_text)
+                self.assertNotIn('refkey=', upgrade_text)
+                self.assertNotIn('= empty', upgrade_text)
                 for row in rows:
                     for name in row['values']['required'] + row['values']['blocking']:
                         self.assertIn('= GunTest_Upgrade_' + name, text)
+                    for field in ('Icon', 'DiscountCoefficient', 'RepairCostModifier'):
+                        self.assertIn(f'{field} = {row["base"][field]}', upgrade_text)
+                    for field, value in row['base']['inherited_properties'].items():
+                        self.assertIn(f'{field} = {value}', upgrade_text)
 
     def attachment(self, name, kind='muzzle', template=None):
         if template is None:
@@ -230,6 +246,48 @@ class UpgradeTests(unittest.TestCase):
         silencer['settings'].hide_default_mesh = 'MissingDefaultPart'
         with self.assertRaisesRegex(RuntimeError, 'unknown.*part'):
             weapon_upgrades.check_export_images(self.info)
+
+    def test_cross_family_replacement_installs_invisible_slot_parts_for_replaced_defaults(self):
+        item = self.custom()[0]
+        barrel = self.attachment('StandardBarrel', 'barrel', refs.FRAMEWORK_TEMPLATES['barrel'])
+        handguard = self.attachment('StandardHandguard', 'handguard', refs.FRAMEWORK_TEMPLATES['handguard'])
+        stock = self.attachment('StandardStock', 'stock', refs.FRAMEWORK_TEMPLATES['stock'])
+        for default in (barrel, handguard, stock):
+            default['preinstalled'] = True
+        short = self.attachment('ShortBarrel', 'grip', 'EN_Grip_1')
+        short['socket'] = 'jnt_offset'
+        short['settings'].hide_default_mesh = refs.token(handguard['settings'])
+        item.has_mesh = True
+        item.separate_item = False
+        item.attachments = refs.token(short['settings'])
+        item.replace_default_mesh = refs.token(barrel['settings'])
+        upgrade = weapon_upgrades.collect(self.info)[0]['sid']
+        slots = [f'{upgrade}_BarrelSlot', f'{upgrade}_HandguardSlot']
+        self.assertEqual([c['sid'] for c in weapon_upgrades.slot_companions(self.info)], slots)
+        text = '\n'.join(weapon_upgrades.files(self.info).values())
+        self.assertIn(f'[0] = {short["sid"]}\n      [1] = {slots[0]}\n      [2] = {slots[1]}', text)
+        definitions = weapon_cfg.attach_prototypes(self.info)
+        for slot, family in zip(slots, ('PPWF_Barrel', 'PPWF_Handguard')):
+            self.assertIn(f'{slot} : struct.begin {{refurl={refs.FRAMEWORK_REFURL};refkey={family}}}',
+                          definitions)
+            block = definitions.split(slot + ' : struct.begin', 1)[1].split('\n\n', 1)[0]
+            self.assertIn(f'MeshPrototypeSID = {short["sid"]}', block)
+            self.assertIn(f'HideOnAttachPrototypeIDInstalled : struct.begin {{bskipref}}\n'
+                          f'      [0] = {short["sid"]}', block)
+            self.assertIn('bPermanent = true', block)
+        setup = weapon_cfg.general_setup(self.info)
+        for slot in slots:
+            row = setup.split(f'AttachPrototypeSID = {slot}\n', 1)[1].split('struct.end', 1)[0]
+            self.assertIn('Socket = jnt_offset', row)
+            self.assertRegex(row, r'WeaponSpecificIcon = \n')
+        self.assertNotIn('StockSlot', setup)
+        manifest = {entry['sid']: entry for entry in weapon_cfg.compatible_attachment_sids(self.info)}
+        self.assertEqual(manifest[slots[1]]['framework_template'], 'PPWF_Handguard')
+        self.assertTrue(manifest[slots[1]]['permanent'])
+        # Same-family replacements already swap natively, and non-default targets do not need a slot.
+        short['kind'] = 'barrel'
+        handguard['preinstalled'] = False
+        self.assertEqual(weapon_upgrades.slot_companions(self.info), [])
 
     def test_structural_defaults_are_hidden_preinstalls_without_hiding_ordinary_parts(self):
         for kind in ('stock', 'handguard', 'barrel'):
@@ -531,6 +589,54 @@ class UpgradeTests(unittest.TestCase):
         self.assertTrue(all(weapon_upgrades.DEFAULTS['effects'][row[0]]['Type'] ==
                             'EEffectType::ChangeAmmoTypes'
                             for row in weapon_upgrades.behaviour_items(effect, None)))
+
+    def test_effect_colour_follows_stat_direction_and_unnamed_stats_are_hidden(self):
+        item = self.custom()[0]
+        item.effects.clear()
+        weight, recoil, aimed = (item.effects.add() for _ in range(3))
+        weight.effect_type, weight.value = 'WeaponItemWeight', -5
+        recoil.effect_type, recoil.value = 'Recoil', 10
+        aimed.effect_type, aimed.value = 'DispersionAimModifier', -10
+        self.assertFalse(aimed.show_effect)
+        self.assertTrue(weight.show_effect)
+        self.assertIn('Recoil decrease', weapon_upgrades.effect_display_warning(recoil))
+        text = '\n'.join(weapon_upgrades.files(self.info).values())
+        positives = re.findall(r'Positive = EBeneficial::(\w+)', text)
+        self.assertEqual(positives, ['Positive', 'Negative', 'Positive'])
+        self.assertIn('ShowUpgradeEffect = false', text)
+        weight.auto_benefit = False
+        weight.beneficial = 'None'
+        self.assertEqual(weapon_upgrades.effect_benefit(weight), 'None')
+        aimed.effect_type = 'Recoil'
+        self.assertTrue(aimed.show_effect)
+
+    def test_fire_interval_effect_exports_signed_values_and_preserves_existing_enum(self):
+        item = self.custom()[0]
+        item.effects.clear()
+        old, effect = item.effects.add(), item.effects.add()
+        old['prototype'] = 241
+        self.assertEqual(old.prototype, 'RecoilDown20Effect')
+        effect.effect_type = 'FireInterval'
+        self.assertEqual(effect.prototype, 'GunAK74_FireInterval')
+        self.assertEqual(effect.value, -25)
+        self.assertTrue(effect.percent)
+        self.assertFalse(effect.show_effect)
+        for value in (-15, 15):
+            with self.subTest(value=value):
+                effect.value = value
+                self.assertEqual(weapon_upgrades.effect_benefit(effect), 'None')
+                text = '\n'.join(weapon_upgrades.files(self.info).values())
+                self.assertIn('{refurl=@BaseGame/EffectPrototypes.cfg;refkey=GunAK74_FireInterval}', text)
+                self.assertIn(f'ValueMin = {value}.0%', text)
+                self.assertIn(f'ValueMax = {value}.0%', text)
+                self.assertIn('Positive = EBeneficial::None', text)
+                self.assertIn('ShowUpgradeEffect = false', text)
+        effect.show_effect = True
+        self.assertIn('not been verified', weapon_upgrades.effect_display_warning(effect))
+        effect.auto_benefit = False
+        effect.beneficial = 'Positive'
+        self.assertEqual(weapon_upgrades.effect_benefit(effect), 'Positive')
+        self.assertEqual(old.prototype, 'RecoilDown20Effect')
 
     def test_rename_or_remove_referenced_upgrade_requires_repair(self):
         items = self.custom()
@@ -1040,7 +1146,7 @@ class UpgradeTests(unittest.TestCase):
 
         layout = Layout()
         upgrade_editor.draw_attachment(layout, bpy.context)
-        for field in ('base_cost', 'integral_silencer', 'target_part', 'horizontal',
+        for field in ('base_cost', 'integral_silencer', 'target_part', 'layout_column',
                       'vertical', 'name', 'keep_restrictions', 'connection_lines'):
             self.assertIn((upgrades[1], field), layout.fields)
         self.assertTrue(any('Multiple upgrades' in text for text in layout.labels))
@@ -1297,6 +1403,168 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(records()[0]['template'], 'EN_Silen_2')
         self.assertEqual(upgrade.base_cost, 2468)
         self.assertIn('IsSilencer = true', '\n'.join(weapon_upgrades.files(self.info).values()))
+
+    def test_overlapping_upgrade_dots_block_export_and_new_upgrades_choose_free_positions(self):
+        items = self.custom()
+        seeded = {item.name: weapon_upgrades.layout_position(item) for item in items}
+        weapon_upgrades.collect(self.info)
+        for name in ('Upgrade4', 'Upgrade6'):
+            item = items.add()
+            item.name, item.template_sid = name, 'GunUDP_Upgrade_Barrel_1'
+            item.target_part = 'Stock'
+            item.horizontal, item.vertical = 1, 'None'
+        with self.assertRaisesRegex(RuntimeError, r'"Upgrade4" and "Upgrade6" overlap.*Stock upgrade '
+                                                  r'Column 2, Position None.*Arrange All'):
+            weapon_upgrades.collect(self.info)
+        items['Upgrade6'].vertical = 'Top'
+        with self.assertRaisesRegex(RuntimeError, 'None fills the whole column'):
+            weapon_upgrades.collect(self.info)
+        items['Upgrade4'].vertical = 'Down'
+        weapon_upgrades.collect(self.info)
+        items['Upgrade4'].vertical = 'Top'
+        with self.assertRaisesRegex(RuntimeError, r'Column 2, Position Top\. .*Arrange All'):
+            weapon_upgrades.collect(self.info)
+        items['Upgrade6'].modification = True
+        weapon_upgrades.collect(self.info)
+        items['Upgrade6'].modification = False
+        layout = SimpleNamespace(label=lambda **kwargs: None,
+                                 operator=lambda *args, **kwargs: button)
+        button = SimpleNamespace()
+        upgrade_editor.draw_layout_warning(layout, self.cfg, items['Upgrade6'])
+        self.assertEqual(bpy.ops.object.arsenal_cfg_upgrade_edit(
+            action=button.action, upgrade_index=button.upgrade_index), {'FINISHED'})
+        self.assertEqual((items['Upgrade6'].horizontal, items['Upgrade6'].vertical), (1, 'Down'))
+        weapon_upgrades.collect(self.info)
+        self.assertEqual({item.name: weapon_upgrades.layout_position(item) for item in items
+                          if item.name in seeded}, seeded)
+
+        bpy.ops.object.arsenal_cfg_upgrade_edit(action='ADD')
+        added = items[self.cfg.active_upgrade]
+        self.assertNotEqual(added.vertical, 'None')
+        part, other = self.attachment('SDBarrel', 'barrel', 'PPWF_Barrel'), self.attachment('Muzzle', 'muzzle')
+        for record in (part, other):
+            linked = upgrade_editor.add_linked_upgrade(self.cfg, record['settings'])
+            self.assertIn(linked.vertical, ('Top', 'Down'))
+        self.assertEqual(weapon_upgrades.layout_conflicts(self.cfg, items), [])
+
+    def test_standalone_upgrade_has_no_phantom_requirements_or_inherited_tails(self):
+        self.cfg.setup_template = 'TemplateSMG'
+        items = self.custom()
+        items.clear()
+        item = items.add()
+        item.name, item.template_sid = 'ReturnSpring', 'GunViper_Upgrade_Barrel_2_2'
+        item.keep_restrictions = False
+
+        def exported():
+            from build_upgrade_defaults import parse
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / 'Upgrades.cfg'
+                path.write_text(next(text for key, text in weapon_upgrades.files(self.info).items()
+                                     if key.endswith('UpgradePrototypes.cfg')))
+                return parse(path)['GunTest_Upgrade_ReturnSpring']
+
+        block = exported()
+        self.assertNotIn('_ref', block)
+        self.assertEqual(block['RequiredUpgradePrototypeSIDs'], {})
+        for field in ('BlockingUpgradePrototypeSIDs', 'InterchangeableUpgradePrototypeSIDs',
+                      'AttachPrototypeSIDs', 'RequiredItemPrototypeSIDs', 'EffectPrototypeSIDs', 'Skills'):
+            self.assertEqual(block[field], {}, field)
+        self.assertEqual(block['ConnectionLines'], {})
+        for field in ('RequiredGlobalVariables', 'BlockingGlobalVariables'):
+            self.assertEqual(block[field], {})
+        base = weapon_upgrades.prototype(item)
+        for field in ('Icon', 'DiscountCoefficient', 'RepairCostModifier', 'UpgradeSound',
+                      'UpgradeModificationSound', 'UpgradeCancelSound'):
+            self.assertEqual(block[field], base.get(field, base['inherited_properties'].get(field)))
+        item.required = 'GunViper_Upgrade_Body_1'
+        block = exported()
+        self.assertEqual(block['RequiredUpgradePrototypeSIDs'],
+                         {'[0]': 'GunViper_Upgrade_Body_1'})
+        self.assertEqual(item.required, 'GunViper_Upgrade_Body_1')
+        item.keep_restrictions = True
+        gate = {'GlobalVariableSID': 'TestBlueprintFound', 'Value': '1.0'}
+        with patch.dict(base, RequiredGlobalVariables=[gate]):
+            self.assertEqual(exported()['RequiredGlobalVariables'], {'[0]': gate})
+            item.keep_restrictions = False
+            self.assertEqual(exported()['RequiredGlobalVariables'], {})
+
+    def test_arrange_repairs_viper_style_overflow_without_changing_gameplay(self):
+        self.cfg.setup_template = 'TemplateSMG'
+        items = self.custom()
+        original = {item.name: weapon_upgrades.layout_position(item) for item in items}
+        for index in range(7):
+            item = items.add()
+            item.name, item.template_sid = f'Custom{index}', 'GunViper_Upgrade_Barrel_2_2'
+            item.target_part = 'Body'
+            item.horizontal, item.vertical = 3 + index // 2, 'Top' if index % 2 else 'Down'
+            item.base_cost = 1234 + index
+            item.required = 'Body_1'
+            item.connection_lines = 'Top'
+        gameplay = [(item.name, item.template_sid, item.base_cost, item.required, item.blocking,
+                     item.interchangeable, item.modification) for item in items]
+        with self.assertRaisesRegex(RuntimeError, 'unsupported Column 4'):
+            weapon_upgrades.collect(self.info)
+        self.assertEqual(bpy.ops.object.arsenal_cfg_upgrade_edit(action='ARRANGE'), {'FINISHED'})
+        self.assertEqual([(item.name, item.template_sid, item.base_cost, item.required, item.blocking,
+                           item.interchangeable, item.modification) for item in items], gameplay)
+        self.assertEqual({item.name: weapon_upgrades.layout_position(item) for item in items
+                          if item.name in original}, original)
+        self.assertTrue(any(item.target_part != 'Body' for item in items if item.name.startswith('Custom')))
+        self.assertTrue(all(not item.connection_lines for item in items if item.name.startswith('Custom')))
+        self.assertEqual(len(weapon_upgrades.collect(self.info)), len(items))
+        self.assertEqual(weapon_upgrades.arrange_layout(self.cfg, items), 0)
+        item = items['Custom0']
+        self.cfg.active_upgrade = next(index for index, entry in enumerate(items) if entry == item)
+        item.horizontal = 1
+        self.assertEqual(item.layout_column, 'MIDDLE')
+        item.layout_column = 'RIGHT'
+        self.assertEqual(item.horizontal, 2)
+
+    def test_full_layout_fails_without_partial_arrangement_or_invisible_new_nodes(self):
+        items = self.custom()
+        items.clear()
+        for part in weapon_upgrades.LAYOUT_PARTS:
+            for column in range(3):
+                for vertical in ('Top', 'Down'):
+                    item = items.add()
+                    item.name, item.template_sid = f'{part}{column}{vertical}', 'GunUDP_Upgrade_Barrel_1'
+                    item.target_part, item.horizontal, item.vertical = part, column, vertical
+        with self.assertRaisesRegex(RuntimeError, 'no free positions'):
+            weapon_upgrades.free_position(items, 'Barrel', False)
+        with self.assertRaisesRegex(RuntimeError, 'positions are full'):
+            bpy.ops.object.arsenal_cfg_upgrade_edit(action='ADD')
+        self.assertEqual(len(items), 30)
+        for index in range(2):
+            item = items.add()
+            item.name, item.template_sid = f'Overflow{index}', 'GunUDP_Upgrade_Barrel_1'
+            item.horizontal = 8
+        items.remove(0)
+        before = [weapon_upgrades.layout_position(item) for item in items]
+        with self.assertRaisesRegex(RuntimeError, 'positions are full'):
+            weapon_upgrades.arrange_layout(self.cfg, items)
+        self.assertEqual([weapon_upgrades.layout_position(item) for item in items], before)
+
+    def test_slot_buttons_reject_occupied_nodes_but_allow_the_other_band(self):
+        items = self.custom()
+        items.clear()
+        for name in ('Existing', 'Selected'):
+            item = items.add()
+            item.name, item.template_sid = name, 'GunUDP_Upgrade_Barrel_1'
+        items[0].vertical = 'Top'
+        items[1].horizontal, items[1].vertical = 8, 'Down'
+        with self.assertRaisesRegex(RuntimeError, 'slot is occupied'):
+            bpy.ops.object.arsenal_cfg_upgrade_edit(action='PLACE', upgrade_index=1, column=0, row='Top')
+        self.assertEqual(items[1].horizontal, 8)
+        for name in ('OtherOverlapA', 'OtherOverlapB'):
+            item = items.add()
+            item.name, item.template_sid = name, 'GunUDP_Upgrade_Barrel_1'
+            item.target_part, item.vertical = 'Stock', 'Top'
+        items[1].modification = True
+        self.assertEqual(bpy.ops.object.arsenal_cfg_upgrade_edit(
+            action='PLACE', upgrade_index=1, column=0, row='Top'), {'FINISHED'})
+        self.assertEqual((items[1].horizontal, items[1].vertical), (0, 'Top'))
+        items[-1].vertical = 'Down'
+        weapon_upgrades.collect(self.info)
 
 
 class TechnicianDefaultsTests(unittest.TestCase):

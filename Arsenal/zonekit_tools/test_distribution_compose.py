@@ -36,13 +36,21 @@ class CompositionTests(unittest.TestCase):
                                               'Enabled': 'true'}}}
                   for name in ('Linza', 'InheritedTechnician')}
         result = apply(text, source)
+        self.assertNotIn('[*]', text)
         for name in source:
             self.assertEqual(text.count(f'{name} : struct.begin'), 1)
             self.assertEqual(result[name]['Upgrades']['[0]'], source[name]['Upgrades']['[0]'])
             self.assertEqual(result[name]['Skills'], source[name]['Skills'])
             self.assertEqual(len(result[name]['Upgrades']), 4)
-        self.assertEqual(result['Linza']['Upgrades']['[2]']['Enabled'], 'false')
+        enabled = {row['UpgradePrototypeSID']: row['Enabled'] for row in result['Linza']['Upgrades'].values()}
+        self.assertEqual(enabled[f'Gun{records[1]["weapon"]}_Upgrade_Custom'], 'false')
         self.assertEqual(text, composer.compose_technicians(list(reversed(records))))
+        # The game numbers [*] per patch file, so another Arsenal mod must not reuse these keys.
+        other = composer.compose_technicians([dict(record, mod='OtherMod') for record in records])
+        combined = apply(other, result)
+        self.assertEqual(len(combined['Linza']['Upgrades']), 7)
+        self.assertTrue(all(int(key[1:-1]) >= composer.PATCH_INDEX_BASE
+                            for key in combined['Linza']['Upgrades'] if key != '[0]'))
 
     def test_technician_state_survives_reimport_and_removes_only_disabled_weapon_tree(self):
         first, second = self.records()[:2]
@@ -109,7 +117,9 @@ class CompositionTests(unittest.TestCase):
         root = 'GeneralNPC_Bandit_CloseCombat_ItemGenerator'
         original = fixtures.DistributionTests().source(root)
         records = self.records('TemplateShotgun', factions=[faction('Bandit')])
-        result = apply(composer.compose(records), original)
+        text = composer.compose(records)
+        self.assertNotIn('[*]', text)
+        result = apply(text, original)
         for group in result[root]['ItemGenerator'].values():
             if group['Category'].endswith('WeaponPrimary'):
                 selected = group.get('PlayerRank') == 'ERank::Veteran'
@@ -140,10 +150,15 @@ class CompositionTests(unittest.TestCase):
         root = 'RostokTraderSoviet_TradeItemGenerator'
         records = self.records(traders=[trader(root)])
         original = {root: {'ItemGenerator': distribution.DEFAULTS['traders'][root]['groups']}}
-        result = apply(composer.compose(records), original)
+        text = composer.compose(records)
+        self.assertNotIn('[*]', text)
+        result = apply(text, original)
         for record in records:
             self.assertIn(record['sid'], str(result))
         self.assertEqual(len(result), 1)
+        for key, group in original[root]['ItemGenerator'].items():
+            for index, item in group['PossibleItems'].items():
+                self.assertEqual(result[root]['ItemGenerator'][key]['PossibleItems'][index], item)
 
     def test_attachment_stock_half_effective_chance_direct_and_gated(self):
         for root, template, expected in (

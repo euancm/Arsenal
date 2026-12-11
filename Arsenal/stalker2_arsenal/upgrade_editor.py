@@ -99,12 +99,11 @@ def add_linked_upgrade(cfg, attachment):
         len(row['RequiredUpgradePrototypeSIDs']) + len(row['BlockingUpgradePrototypeSIDs']),
         len(row['EffectPrototypeSIDs'])))
     name = unique_id(cfg.upgrades, attachment.name)
-    column = 1 + max((item.horizontal for item in cfg.upgrades if item.target_part == target), default=-1)
+    target, column, vertical = weapon_upgrades.free_layout_position(layout_items(cfg), target, True)
     item = cfg.upgrades.add()
     item.name, item.template_sid = name, donor['sid']
     item.text_name = display_name(attachment)
-    item.target_part, item.horizontal = target, column
-    item.vertical = 'None'
+    item.target_part, item.horizontal, item.vertical = target, column, vertical
     item.has_mesh = item.modification = True
     item.separate_item = not attachment.technician_only
     item.keep_restrictions = False
@@ -229,7 +228,7 @@ def finish_wizard(cfg):
             for source in wizard.effects:
                 effect = upgrade.effects.add()
                 effect.prototype = source.prototype
-                for field in ('percent', 'value_min', 'value_max', 'beneficial', 'show_effect', 'custom'):
+                for field in ('percent', 'value_min', 'value_max', 'beneficial', 'auto_benefit', 'show_effect', 'custom'):
                     setattr(effect, field, getattr(source, field))
         cfg.active_attachment = len(cfg.attachments) - 1
         cfg.editor_tab = 'ATTACHMENTS'
@@ -395,6 +394,13 @@ def draw_effects(layout, context, owner, upgrade_index=-1, *, wizard=False):
     else:
         layout.prop(effect, 'value')
         layout.prop(effect, 'show_effect', text='Display in UI')
+        if effect.show_effect:
+            benefit = weapon_upgrades.effect_benefit(effect)
+            layout.label(text={'Positive': 'Shown as a benefit (green)', 'Negative': 'Shown as a penalty (red)'}
+                         .get(benefit, 'Shown without benefit colour'))
+        warning = weapon_upgrades.effect_display_warning(effect)
+        if warning:
+            layout.label(text=warning, icon='ERROR')
     layout.label(text=weapon_upgrades.EFFECT_HELP[kind][1], icon='INFO')
     if cfg.advanced_editing:
         layout.prop(effect, 'advanced', text='Advanced Effect Settings')
@@ -407,7 +413,9 @@ def draw_effects(layout, context, owner, upgrade_index=-1, *, wizard=False):
                 if effect.use_range:
                     layout.prop(effect, 'value_min')
                     layout.prop(effect, 'value_max')
-                layout.prop(effect, 'beneficial')
+                layout.prop(effect, 'auto_benefit')
+                if not effect.auto_benefit or kind not in weapon_upgrades.EFFECT_DIRECTION:
+                    layout.prop(effect, 'beneficial')
 
 
 def draw_wizard(layout, context):
@@ -458,11 +466,17 @@ def draw_wizard(layout, context):
 
 
 def draw_mesh(layout, context, item):
+    from .weapon_cfg import MESH_OVERRIDE_KINDS
     existing = getattr(item, 'use_existing', False)
-    layout.prop(item, 'mesh_object', text='Preview Mesh' if existing else 'Mesh')
-    layout.prop(item, 'socket')
     if existing:
+        layout.prop(item, 'override_mesh')
+    override = existing and item.override_mesh
+    layout.prop(item, 'mesh_object', text='Preview Mesh' if existing and not override else 'Mesh')
+    layout.prop(item, 'socket')
+    if existing and not override:
         layout.label(text='Preview only; the existing item supplies its game mesh.', icon='INFO')
+    elif override and item.kind not in MESH_OVERRIDE_KINDS:
+        layout.label(text='Mesh override requires a single-mesh static attachment.', icon='ERROR')
     else:
         layout.label(text='Mesh must be weighted to a mapped weapon bone.', icon='INFO')
 
@@ -501,21 +515,64 @@ def draw_requirements(layout, cfg, item, index):
         draw_references(layout, cfg, item, field, label, upgrade_index=index)
 
 
-def draw_tree(layout, cfg, *, include_attachments=True):
-    hidden = set() if include_attachments else attachment_upgrade_indices(cfg)
-    for part in ('Barrel', 'Body', 'PistolGrip', 'Stock', 'Handguard'):
-        nodes = sorted((item for index, item in enumerate(cfg.upgrades)
-                        if index not in hidden and item.target_part == part),
-                       key=lambda item: (item.horizontal, item.vertical))
-        if not nodes:
-            continue
-        layout.label(text=part, icon='MODIFIER')
-        columns = sorted({item.horizontal for item in nodes})
-        for index, column in enumerate(columns):
-            if index:
-                layout.label(text='', icon='TRIA_DOWN')
-            names = ' / '.join(display_name(item) for item in nodes if item.horizontal == column)
-            layout.label(text=f'Column {column + 1}: {names}')
+def layout_items(cfg):
+    fitted, sold = set(), set()
+    for attachment in cfg.attachments:
+        (fitted if attachment.preinstalled else sold).update(
+            index for index, _upgrade in linked_upgrades(cfg, attachment))
+    return [upgrade for index, upgrade in enumerate(cfg.upgrades) if index not in fitted - sold]
+
+
+def draw_layout_warning(layout, cfg, item):
+    exported = layout_items(cfg)
+    if not 0 <= item.horizontal < weapon_upgrades.LAYOUT_COLUMNS:
+        layout.label(text=f'Column {item.horizontal + 1} is outside the visible 1-3 layout.', icon='ERROR')
+    for first, second in weapon_upgrades.layout_conflicts(cfg, exported):
+        if item.name in (first.name, second.name):
+            other = second if first.name == item.name else first
+            layout.label(text=f'Overlaps "{display_name(other)}": choose a free Column/Position', icon='ERROR')
+            button = layout.operator('object.arsenal_cfg_upgrade_edit', text='Move to Free Position')
+            button.action = 'MOVE_FREE'
+            button.upgrade_index = next(index for index, upgrade in enumerate(cfg.upgrades)
+                                        if upgrade.name == item.name)
+            return
+
+
+def draw_tree(layout, cfg, item, index):
+    layout.prop(item, 'target_part')
+    layout.prop(item, 'modification', text='Modules Band (hardware)')
+    layout.label(text='Modules and Upgrades have separate three-column grids.')
+    row = layout.row(align=True)
+    if 0 <= item.horizontal < weapon_upgrades.LAYOUT_COLUMNS:
+        row.prop(item, 'layout_column')
+    else:
+        row.label(text=f'Column {item.horizontal + 1} (outside layout)', icon='ERROR')
+    row.prop(item, 'vertical')
+    nodes = [node for node in layout_items(cfg)
+             if node.target_part == item.target_part and node.modification == item.modification]
+    columns = layout.row(align=True)
+    for column, title in enumerate(('1 - Left', '2 - Middle', '3 - Right')):
+        cell = columns.column(align=True)
+        cell.label(text=title)
+        for vertical, label in (('Top', 'Upper'), ('Down', 'Lower')):
+            occupants = [node for node in nodes if node.horizontal == column
+                         and node.vertical in (vertical, 'None')]
+            slot = cell.column(align=True)
+            slot.enabled = not any(node != item for node in occupants)
+            selected = item.horizontal == column and item.vertical in (vertical, 'None')
+            button = slot.operator('object.arsenal_cfg_upgrade_edit', text=label, depress=selected)
+            button.action, button.upgrade_index = 'PLACE', index
+            button.column, button.row = column, vertical
+            for node in occupants:
+                cell.label(text=display_name(node))
+    draw_layout_warning(layout, cfg, item)
+    row = layout.row(align=True)
+    button = row.operator('object.arsenal_cfg_upgrade_edit', text='Arrange All', icon='SORTSIZE')
+    button.action, button.upgrade_index = 'ARRANGE', index
+    layout.label(text='Overflow may move to another part; requirements are unchanged.', icon='INFO')
+    outside = [node for node in layout_items(cfg) if not 0 <= node.horizontal < weapon_upgrades.LAYOUT_COLUMNS]
+    if outside:
+        layout.label(text=f'{len(outside)} upgrades outside the visible columns. Use Arrange All.', icon='ERROR')
 
 
 def draw_upgrade_image(layout, context, item, index):
@@ -580,9 +637,7 @@ def draw_upgrade(layout, context):
         draw_requirements(requirements, cfg, item, index)
     tree = section(layout, cfg, 'tree', 'Upgrade Tree')
     if tree is not None:
-        for prop in ('target_part', 'horizontal', 'vertical'):
-            tree.prop(item, prop)
-        draw_tree(tree, cfg, include_attachments=False)
+        draw_tree(tree, cfg, item, index)
     if cfg.advanced_editing:
         advanced = section(layout, cfg, 'advanced', 'Advanced')
         if advanced is not None:
@@ -663,9 +718,7 @@ def draw_attachment(layout, context):
     if selected:
         tree = section(layout, cfg, 'tree', 'Upgrade Tree')
         if tree is not None:
-            for prop in ('target_part', 'horizontal', 'vertical'):
-                tree.prop(selected[1], prop)
-            draw_tree(tree, cfg)
+            draw_tree(tree, cfg, selected[1], selected[0])
     if cfg.advanced_editing:
         advanced = section(layout, cfg, 'advanced', 'Advanced')
         if advanced is not None:

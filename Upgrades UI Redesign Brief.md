@@ -41,11 +41,12 @@ Duplicate installations and orphan links remain visible for explicit repair.
 
 ## Remaining boundaries
 
-- The tree view uses native Blender lists, summaries and positioning controls,
-  not a graphical node/arrow editor.
+- The tree view uses native Blender lists and a three-column slot grid, with separate
+  Upgrades/Modules bands and explicit overflow arrangement, not a graphical node/arrow editor.
 - Edit / Extend Existing Upgrades edits a private seeded tree; a genuinely
   append-only donor-tree backend remains future work.
 - Interactive layout review and donor-specific technician/effect/visibility
   acceptance are separate from implementing the editor.
-- Viper's missing technician choices, replacement overlap and handguard image
-  remain open. The redesign does not itself prove the runtime relationships.
+- Viper's off-grid nodes and inherited donor requirements now have export/layout repairs;
+  fresh import/package and in-game acceptance remain required. Handguard image-layer
+  acceptance is separate. The redesign does not itself prove runtime relationships.

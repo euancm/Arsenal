@@ -60,7 +60,8 @@ custom mesh still parented directly to the rig rather than its marker. Rear/fron
 use their respective configured sockets. A missing configured marker blocks export with a
 refresh instruction instead of exporting weapon-space geometry that the game would offset again.
 Direct bone-mounted parts, including most magazines and pump grips, still follow their bones.
-Reference-existing previews are excluded from the generated mesh and material exports.
+Reference-existing previews are excluded from the generated mesh and material exports
+unless **Override Mesh for This Weapon** is enabled.
 The markers are Empty objects, not new bones, and are excluded from FBX exports.
 Scope eye points can be aligned automatically; see [Aligning scope eye points](#aligning-scope-eye-points).
 

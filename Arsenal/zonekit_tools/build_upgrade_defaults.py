@@ -117,7 +117,7 @@ def build(folder, destination, previous=None):
     old_effects = json.loads(previous.read_text(encoding='utf-8-sig'))['effects'] if previous.exists() else {}
     effect_ids = {sid: row.get('enum_id', index) for index, (sid, row) in enumerate(old_effects.items())}
     next_id = max(effect_ids.values(), default=-1) + 1
-    effect_sids = {'DamagePos20Effect', 'RecoilDown20Effect'}
+    effect_sids = {'DamagePos20Effect', 'RecoilDown20Effect', 'GunAK74_FireInterval'}
     for template, preset in presets.PRESETS.items():
         rows = []
         for sid in preset['upgrades']:
@@ -132,6 +132,12 @@ def build(folder, destination, previous=None):
                         'RequiredItemPrototypeSIDs', 'Skills', 'ConnectionLines'):
                 row[key] = [value for name, value in block[key].items()
                             if name != '_ref' and value not in ('empty', 'EConnectionLineState::None')]
+            row['inherited_properties'] = {
+                key: value for key, value in block.items()
+                if not isinstance(value, dict) and key not in row and key not in ('ID', 'SID')}
+            for key in ('RequiredGlobalVariables', 'BlockingGlobalVariables'):
+                row[key] = [value for name, value in block[key].items()
+                            if name != '_ref' and value['GlobalVariableSID'] not in ('', 'empty')]
             effect_sids.update(row['EffectPrototypeSIDs'])
             rows.append(row)
         result['templates'][template] = rows

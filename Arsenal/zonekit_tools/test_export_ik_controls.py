@@ -197,7 +197,8 @@ class ExportIKControlsTests(unittest.TestCase):
                     name='shoot_aim_end', enabled=True, status='Matches an original animation')
                 settings = SimpleNamespace(actions=[item], summary='')
                 context = SimpleNamespace(
-                    scene=SimpleNamespace(arsenal_export=settings),
+                    scene=SimpleNamespace(arsenal_export=settings,
+                                          stalker2_animation_importer=SimpleNamespace(animation_root='')),
                     window_manager=SimpleNamespace(clipboard='old_import.py'))
                 operator = SimpleNamespace(report=Mock())
                 with patch.object(ex, '_build_static_plan', return_value=(self.rig, self.rig, {}, [])), \
@@ -365,7 +366,8 @@ class ExportIKControlsTests(unittest.TestCase):
 
     def test_export_all_passes_only_fresh_animation_paths_to_manifest(self):
         settings = SimpleNamespace(actions=[], summary='')
-        context = SimpleNamespace(scene=SimpleNamespace(arsenal_export=settings),
+        context = SimpleNamespace(scene=SimpleNamespace(
+            arsenal_export=settings, stalker2_animation_importer=SimpleNamespace(animation_root='')),
                                   window_manager=SimpleNamespace(clipboard='old_import.py'))
         with patch.object(ex, '_build_static_plan', return_value=(self.rig, self.rig, {}, [])), \
                 patch.object(ex.static_mesh, 'world_mesh_sockets'), \
@@ -383,6 +385,28 @@ class ExportIKControlsTests(unittest.TestCase):
         self.assertEqual(result, {'FINISHED'})
         self.assertEqual(context.window_manager.clipboard, 'fresh_import.py')
         script.assert_called_once_with(context, animation_paths=['fresh_idle.fbx'])
+
+    def test_invalid_material_catalogue_blocks_export_before_writing_files(self):
+        settings = SimpleNamespace(actions=[], summary='')
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, 'materials.json'), 'w', encoding='utf-8') as handle:
+                handle.write('incomplete catalogue')
+            context = SimpleNamespace(scene=SimpleNamespace(
+                arsenal_export=settings, stalker2_animation_importer=SimpleNamespace(animation_root=folder)),
+                window_manager=SimpleNamespace(clipboard='old_import.py'))
+            with patch.object(ex, '_build_static_plan', return_value=(self.rig, self.rig, {}, [])), \
+                    patch.object(ex.static_mesh, 'world_mesh_sockets'), \
+                    patch.object(weapon_cfg, 'build_context'), \
+                    patch.object(ex, '_run_animation_export') as animations, \
+                    patch.object(ex, '_run_static_export') as meshes, \
+                    patch('stalker2_arsenal.export_unreal.write_unreal_import') as script:
+                result = ex.ARSENAL_OT_ExportAllRun.execute(SimpleNamespace(report=Mock()), context)
+        self.assertEqual(result, {'CANCELLED'})
+        self.assertIn('donor material catalogue', settings.summary)
+        self.assertEqual(context.window_manager.clipboard, '')
+        animations.assert_not_called()
+        meshes.assert_not_called()
+        script.assert_not_called()
 
 
 class RigifyIKBaseFallbackTests(unittest.TestCase):

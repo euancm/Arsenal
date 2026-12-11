@@ -58,6 +58,54 @@ class IncrementalImportTests(unittest.TestCase):
     def run_import(self):
         return self.importer.import_tasks([self.task()])
 
+    def test_texture_with_blender_suffix_imports_and_links_to_valid_package(self):
+        relative = '_Stalker_2/weapons/pistol/p_viper/Textures/SM_smg_vip_D.png.png'
+        manifest = {
+            'game_root': '/TestMod',
+            'textures': [{'file': relative, 'kind': 'D'}],
+            'materials': [{'name': 'Body', 'textures': {'D': 'SM_smg_vip_D.png'}}],
+            'static_meshes': [], 'animations': {'player': [], 'weapon': []},
+        }
+        plan = runtime.build_plan(manifest, str(self.root))
+        filename, folder, name, _kind = plan['textures'][0]
+        self.assertEqual(name, 'SM_smg_vip_D_png')
+        self.assertEqual(plan['materials'][0][1]['D'], f'{folder}/{name}')
+        self.source = Path(filename)
+        self.source.parent.mkdir(parents=True)
+        self.source.write_bytes(b'source')
+        self.package = f'{folder}/{name}'
+        self.destination = self.content.joinpath(*self.package[len('/TestMod/'):].split('/')).with_suffix('.uasset')
+        self.destination.parent.mkdir(parents=True)
+        self.library.does_asset_exist = lambda package: package == self.package and self.destination.is_file()
+        task = lambda: Properties(filename=filename, destination_path=folder, destination_name=name,
+                                  options=None, factory=None, imported_object_paths=[])
+        self.importer.import_tasks([task()])
+        self.assertTrue(self.destination.is_file())
+        self.importer.commit_import_cache()
+        self.reload_cache()
+        self.assertEqual(self.importer.import_tasks([task()]), [self.package])
+        self.assertEqual(self.importer.tools.import_asset_tasks.call_count, 1)
+
+    def test_texture_names_that_sanitize_to_same_package_are_rejected(self):
+        manifest = {
+            'game_root': '/TestMod',
+            'textures': [{'file': 'Textures/A.png.png', 'kind': 'D'},
+                         {'file': 'Textures/A_png.png', 'kind': 'N'}],
+            'materials': [], 'static_meshes': [], 'animations': {'player': [], 'weapon': []},
+        }
+        with self.assertRaisesRegex(RuntimeError, 'A.png.png.*A_png.png'):
+            runtime.build_plan(manifest, str(self.root))
+
+    def test_material_names_that_sanitize_to_same_package_are_rejected(self):
+        manifest = {
+            'game_root': '/TestMod', 'textures': [],
+            'materials': [{'name': 'stalker original viper', 'textures': {}},
+                          {'name': 'stalker_original_viper', 'textures': {}}],
+            'static_meshes': [], 'animations': {'player': [], 'weapon': []},
+        }
+        with self.assertRaisesRegex(RuntimeError, 'stalker original viper.*stalker_original_viper'):
+            runtime.build_plan(manifest, str(self.root))
+
     def test_keeps_unchanged_import_after_final_updates_and_restores_deleted_destination(self):
         self.run_import()
         self.destination.write_bytes(b'final texture settings')
@@ -374,6 +422,113 @@ class GripImportTests(unittest.TestCase):
                                  SkeletalMesh=SkeletalMesh,
                                  AdditiveAnimationType=SimpleNamespace(AAT_NONE='none'))
         return importer, sequence, collection, original, native
+
+    def test_grip_montage_roles_are_restricted_to_known_first_person_variants(self):
+        root = '/TestMod/_STALKER2/Animations'
+        player = root + '/Player/AnimSequences/smg/gun/Reload/MG_fp_gun_reload_tactical'
+        weapon = root + '/Weapons/smg/gun/AnimSequences/fp/Reload/MG_gun_fp_reload_increased'
+        self.assertEqual(runtime.grip_montage_role(player, 'gun'), ('player', 'reload_tactical'))
+        self.assertEqual(runtime.grip_montage_role(weapon, 'gun'), ('weapon', 'reload_increased'))
+        self.assertEqual(runtime.grip_montage_role(player.replace('reload_tactical', 'equip'), 'gun'),
+                         ('player', 'equip'))
+        for path in (player + '_other', player.replace('MG_fp_gun', 'MG_fp_other'),
+                     player.replace('reload_tactical', 'reload_renewal'),
+                     weapon.replace('Weapons', 'Characters')):
+            self.assertIsNone(runtime.grip_montage_role(path, 'gun'))
+
+    def test_missing_grip_curve_uses_scaled_variant_and_preserves_existing(self):
+        importer = runtime.Importer.__new__(runtime.Importer)
+        importer.manifest = {'game_root': '/TestMod'}
+        importer.counts = {}
+        importer.library = SimpleNamespace(save_loaded_asset=Mock(return_value=True))
+        montage = Properties(path='/TestMod/MG_reload', length=9.2)
+        curves = {}
+        api = SimpleNamespace(
+            get_animation_curve_names=lambda _montage, _type: list(curves),
+            add_curve=lambda _montage, name, _type: curves.update({name: ([], [])}),
+            add_float_curve_keys=lambda _montage, name, times, values: curves.update({name: (times, values)}),
+            get_float_keys=lambda _montage, name: curves[name],
+            remove_curve=lambda _montage, name, _remove_skeleton: curves.pop(name))
+        native = SimpleNamespace(AnimationLibrary=api, RawCurveTrackTypes=SimpleNamespace(RCT_FLOAT='float'))
+        with patch.object(runtime, 'unreal', native), patch.object(runtime, 'log'):
+            self.assertTrue(importer.initialize_grip_reload_curve(montage, 'player', 'reload'))
+            times, values = curves['left_hand_curve']
+            self.assertAlmostEqual(times[2], 6.4833334)
+            self.assertEqual(values, [0, 1, 1, 0])
+            curves['left_hand_curve'] = ([0.7], [0.42])
+            self.assertFalse(importer.initialize_grip_reload_curve(montage, 'player', 'reload'))
+        self.assertEqual(curves['left_hand_curve'], ([0.7], [0.42]))
+        importer.library.save_loaded_asset.assert_called_once_with(montage, False)
+
+    def test_grip_curve_readback_failure_removes_only_new_curve(self):
+        importer = runtime.Importer.__new__(runtime.Importer)
+        importer.manifest = {'game_root': '/TestMod'}
+        importer.library = SimpleNamespace(save_loaded_asset=Mock(return_value=True))
+        montage = Properties(path='/TestMod/MG_reload', length=4.6)
+        curves = {'existing': ([1], [1])}
+        api = SimpleNamespace(
+            get_animation_curve_names=lambda _montage, _type: list(curves),
+            add_curve=lambda _montage, name, _type: curves.update({name: ([], [])}),
+            add_float_curve_keys=lambda *_args: None,
+            get_float_keys=lambda _montage, name: curves[name],
+            remove_curve=lambda _montage, name, _remove_skeleton: curves.pop(name))
+        native = SimpleNamespace(AnimationLibrary=api, RawCurveTrackTypes=SimpleNamespace(RCT_FLOAT='float'))
+        with patch.object(runtime, 'unreal', native), self.assertRaisesRegex(RuntimeError, 'did not read back'):
+            importer.initialize_grip_reload_curve(montage, 'player', 'reload')
+        self.assertEqual(curves, {'existing': ([1], [1])})
+        importer.library.save_loaded_asset.assert_not_called()
+
+    def test_grip_curve_refuses_unowned_and_empty_assets(self):
+        importer = runtime.Importer.__new__(runtime.Importer)
+        importer.manifest = {'game_root': '/TestMod'}
+        importer.library = SimpleNamespace(save_loaded_asset=Mock())
+        api = SimpleNamespace(get_animation_curve_names=lambda *_args: [])
+        native = SimpleNamespace(AnimationLibrary=api, RawCurveTrackTypes=SimpleNamespace(RCT_FLOAT='float'))
+        with patch.object(runtime, 'unreal', native):
+            with self.assertRaisesRegex(RuntimeError, 'mod-owned'):
+                importer.initialize_grip_reload_curve(Properties(path='/Game/MG_reload', length=4), 'player', 'reload')
+            for length in (0, float('nan'), float('inf')):
+                with self.subTest(length=length), self.assertRaisesRegex(RuntimeError, 'empty montage'):
+                    importer.initialize_grip_reload_curve(
+                        Properties(path='/TestMod/MG_reload', length=length), 'player', 'reload')
+        importer.library.save_loaded_asset.assert_not_called()
+
+    def test_grip_curve_save_failure_removes_only_new_curve(self):
+        importer = runtime.Importer.__new__(runtime.Importer)
+        importer.manifest = {'game_root': '/TestMod'}
+        importer.library = SimpleNamespace(save_loaded_asset=Mock(return_value=False))
+        montage = Properties(path='/TestMod/MG_reload', length=4.6)
+        curves = {'existing': ([1], [1])}
+        api = SimpleNamespace(
+            get_animation_curve_names=lambda _montage, _type: list(curves),
+            add_curve=lambda _montage, name, _type: curves.update({name: ([], [])}),
+            add_float_curve_keys=lambda _montage, name, times, values: curves.update({name: (times, values)}),
+            get_float_keys=lambda _montage, name: curves[name],
+            remove_curve=lambda _montage, name, _remove_skeleton: curves.pop(name))
+        native = SimpleNamespace(AnimationLibrary=api, RawCurveTrackTypes=SimpleNamespace(RCT_FLOAT='float'))
+        with patch.object(runtime, 'unreal', native), self.assertRaisesRegex(RuntimeError, 'could not save'):
+            importer.initialize_grip_reload_curve(montage, 'player', 'reload')
+        self.assertEqual(curves, {'existing': ([1], [1])})
+
+    def test_reload_initialization_is_gated_by_an_exported_grip(self):
+        importer, _sequence, _collection, _original, _native = self.fixture()
+        package = '/TestMod/_STALKER2/Animations/Player/AnimSequences/smg/test/Reload/MG_fp_test_reload'
+        montage = Properties(path=package)
+        importer.mod_assets = Mock(return_value={'montage': {package.lower(): package}, 'collection': {}})
+        importer.library.load_asset = Mock(return_value=montage)
+        importer.retime_recipe_montage = Mock(return_value=False)
+        importer.repoint_montage = Mock(return_value=False)
+        importer.sync_attachment_notifies = Mock(return_value=False)
+        importer.initialize_grip_reload_curve = Mock(return_value=True)
+        importer.create_inspect_montages = Mock()
+        with patch.object(runtime, 'log'), patch.object(runtime, 'warn'):
+            importer.manifest['grip_pose'] = None
+            importer.update_montages()
+            importer.initialize_grip_reload_curve.assert_not_called()
+            importer.manifest['grip_pose'] = (
+                '/TestMod/_STALKER2/Animations/Player/AnimSequences/smg/test/Idle/AS_fp_test_idle_grip')
+            importer.update_montages()
+        importer.initialize_grip_reload_curve.assert_called_once_with(montage, 'player', 'reload')
 
     def test_authored_duration_manifest_accepts_only_current_mod_owned_exports(self):
         manifest = {
@@ -870,6 +1025,47 @@ class WeaponTextureImportTests(unittest.TestCase):
         importer.task.assert_called_once_with('Body_D.png', self.FOLDER, 'Body_D')
         importer.library.save_loaded_asset.assert_called_once()
 
+    def test_original_material_references_bypass_deleted_local_copies_and_material_creation(self):
+        importer = self.importer([])
+        importer.manifest = {'game_materials': ['MI_smg_vip', 'M_Template']}
+        importer.plan = {'materials': []}
+        importer.managed, importer.game_materials = {}, None
+        importer.tools = Mock()
+        original, base = object(), object()
+        local = '/TestMod/Materials/MI_smg_vip'
+        game = '/Game/Weapons/MI_smg_vip'
+        registry = Mock()
+        registry.get_assets_by_class.side_effect = lambda path, subclasses: [
+            Properties(asset_name='MI_smg_vip', package_name=game),
+            Properties(asset_name='MI_smg_vip', package_name=local)
+        ] if path == 'MaterialInstanceConstant' else [
+            Properties(asset_name='M_Template', package_name='/Game/Weapons/M_Template')]
+        importer.library.load_asset.side_effect = lambda path: {
+            game: original, '/Game/Weapons/M_Template': base}[path]
+        api = SimpleNamespace(AssetRegistryHelpers=SimpleNamespace(get_asset_registry=lambda: registry),
+                              TopLevelAssetPath=lambda module, name: name)
+        with patch.object(runtime, 'unreal', api):
+            importer.import_materials()
+        mesh = SimpleNamespace(
+            get_name=lambda: 'Viper', set_material=Mock(),
+            get_editor_property=lambda name: [Properties(material_slot_name='MI_smg_vip')])
+        importer.assign_materials(mesh)
+        mesh.set_material.assert_called_once_with(0, original)
+        importer.tools.create_asset.assert_not_called()
+        importer.library.save_loaded_asset.assert_not_called()
+        importer.library.does_asset_exist.assert_not_called()
+
+    def test_original_material_reference_fails_explicitly_instead_of_using_mod_duplicate(self):
+        importer = self.importer([])
+        importer.manifest = {'game_materials': ['MI_smg_vip']}
+        importer.plan = {'materials': []}
+        importer.managed = {}
+        importer.game_materials = {runtime.norm('MI_smg_vip'): '/TestMod/Materials/MI_smg_vip'}
+        with self.assertRaisesRegex(RuntimeError, 'Could not load original game material'):
+            importer.import_materials()
+        importer.library.load_asset.assert_not_called()
+        importer.library.save_loaded_asset.assert_not_called()
+
     def test_failed_texture_reimport_is_not_reported_as_success(self):
         importer = self.importer([])
         with self.assertRaisesRegex(RuntimeError, 'not refreshed'):
@@ -892,6 +1088,47 @@ class WeaponTextureImportTests(unittest.TestCase):
         editing.set_material_instance_texture_parameter_value.assert_called_once_with(
             material, 'Diffuse_VT', texture)
         importer.library.save_loaded_asset.assert_called_once_with(material)
+
+    def test_material_with_spaces_uses_valid_asset_name_and_preserves_slot_lookup(self):
+        importer = self.importer([])
+        importer.manifest.update(material_folder='/TestMod/Materials', parent_material='/Game/Parent',
+                                 phys_material='/Game/Phys')
+        importer.plan['materials'] = [('stalker original viper', {})]
+        importer.managed = {}
+        material = Properties()
+        parent, phys = object(), object()
+        importer.library.does_asset_exist = Mock(return_value=False)
+        importer.library.load_asset = Mock(side_effect=lambda path: {
+            '/Game/Parent': parent, '/Game/Phys': phys}[path])
+        importer.tools = SimpleNamespace(create_asset=Mock(return_value=material))
+        api = SimpleNamespace(MaterialEditingLibrary=Mock(), MaterialInstanceConstant=object(),
+                              MaterialInstanceConstantFactoryNew=lambda: object())
+        with patch.object(runtime, 'unreal', api):
+            importer.import_materials()
+        self.assertEqual(importer.tools.create_asset.call_args.args[0], 'stalker_original_viper')
+        self.assertIs(importer.managed[runtime.norm('stalker original viper')], material)
+        mesh = SimpleNamespace(
+            get_name=lambda: 'Viper',
+            get_editor_property=lambda name: [Properties(material_slot_name='stalker_original_viper')],
+            set_material=Mock())
+        importer.assign_materials(mesh)
+        mesh.set_material.assert_called_once_with(0, material)
+
+    def test_material_creation_failure_reports_asset_path_before_using_it(self):
+        importer = self.importer([])
+        importer.manifest.update(material_folder='/TestMod/Materials', parent_material='/Game/Parent')
+        importer.plan['materials'] = [('Body', {})]
+        importer.managed = {}
+        importer.library.does_asset_exist = Mock(return_value=False)
+        importer.library.load_asset = Mock(return_value=object())
+        importer.tools = SimpleNamespace(create_asset=Mock(return_value=None))
+        editing = Mock()
+        api = SimpleNamespace(MaterialEditingLibrary=editing, MaterialInstanceConstant=object(),
+                              MaterialInstanceConstantFactoryNew=lambda: object())
+        with patch.object(runtime, 'unreal', api), self.assertRaisesRegex(
+                RuntimeError, 'Could not create or load material: /TestMod/Materials/Body'):
+            importer.import_materials()
+        editing.set_material_instance_parent.assert_not_called()
 
 
 class ReticleImportTests(unittest.TestCase):

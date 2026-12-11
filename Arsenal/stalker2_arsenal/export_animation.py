@@ -1383,26 +1383,39 @@ def _build_plans(context):
     problems = 0
     export.actions.clear()
     targets = set()
-    if getattr(context.scene, 'arsenal_families', None) and context.scene.arsenal_families.initialized:
+    state = animation_families.active_state(context.scene)
+    if state:
         animation_families.refresh(context.scene, rig, pairs)
+        animation_families.refresh_timelines(context.scene, pairs)
     candidates = animation_variants.planned_actions(context.scene, rig)
-    if getattr(context.scene, 'arsenal_families', None) and context.scene.arsenal_families.initialized:
-        fire_mode_targets = {slot.target.casefold() for slot in context.scene.arsenal_families.slots
+    custom_recipes = {timeline.name.casefold() for timeline in state.timelines
+                      if timeline.active and timeline.customized} if state else set()
+    if any(isinstance(action, animation_variants.PlannedVariant) and action.name.casefold() in custom_recipes
+           for action in candidates):
+        raise ValueError('A custom recipe and an earlier variant target the same output. '
+                         'Disable one of them before export.')
+    if state and any(slot.active and slot.overridden and slot.target.casefold() in custom_recipes
+                     and (slot.action or not slot.optional) for slot in state.slots):
+        raise ValueError('A custom recipe and a family assignment target the same output. '
+                         'Clear the output assignment or remove/reset the custom recipe.')
+    candidates = [action for action in candidates if action.name.casefold() not in custom_recipes]
+    if state:
+        fire_mode_targets = {slot.target.casefold() for slot in state.slots
                              if slot.active and slot.family == 'Fire Mode' and slot.target}
         candidates = [action for action in candidates if not isinstance(action, bpy.types.Action)
                       or not animation_families.derived_name(action.name, context.scene) and (
                           animation_families.family_for(action.name) != 'Fire Mode'
                           or action.name.casefold() in fire_mode_targets)]
     occupied = {action.name.casefold() for action in candidates}
-    state = getattr(context.scene, 'arsenal_families', None)
-    if state and state.initialized:
+    if state:
         occupied.update(slot.target.casefold() for slot in state.slots
-                        if slot.active and slot.overridden and slot.target and (slot.action or not slot.optional))
+                        if slot.active and slot.overridden and slot.target and (slot.action or not slot.optional)
+                        and slot.target.casefold() not in custom_recipes)
     recipes, consumed = animation_families.stage_recipes(context.scene, pairs, occupied, candidates)
-    pose_recipes, pose_consumed = animation_families.pose_recipes(context.scene, pairs, occupied)
+    pose_recipes, pose_consumed = animation_families.pose_recipes(context.scene, pairs, occupied | custom_recipes)
     recipes += pose_recipes
     consumed.update(pose_consumed)
-    transitions, transition_consumed = animation_families.transition_recipes(context.scene, pairs, occupied)
+    transitions, transition_consumed = animation_families.transition_recipes(context.scene, pairs, occupied | custom_recipes)
     recipes += transitions
     consumed.update(transition_consumed)
     recipe_outputs = {recipe.name.casefold() for recipe in recipes}
@@ -1620,10 +1633,13 @@ class ARSENAL_OT_ExportAllRun(bpy.types.Operator):
             # Fail before writing anything: a late failure leaves new files beside an old import script.
             weapon_sockets.check_markers(context.scene)
             cfg_info = weapon_cfg.build_context(context)
+            static_mesh.attachment_socket_markers(context.scene, rig)
             static_mesh.world_mesh_sockets(
                 context.scene, rig, backup, bone_joints, cfg_info['magazines'],
                 cfg_info['world_mesh'].split("'")[1].split('.')[0])
-            from . import scope_reticles
+            from . import scope_reticles, export_unreal
+            export_unreal.template_materials(
+                bpy.path.abspath(context.scene.stalker2_animation_importer.animation_root).strip())
             scope_reticles.check_reticles(cfg_info)
             from . import inventory_images, weapon_upgrades
             preflight_errors = inventory_images.check_export_images(cfg_info)

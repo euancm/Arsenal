@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import stalker2_arsenal as addon
 from stalker2_arsenal import import_weapon as weapon
 from stalker2_arsenal import export_animation
+from stalker2_arsenal import export_unreal
 from stalker2_arsenal import stalker2_animation_importer as animation
 from stalker2_arsenal import weapon_presets, weapon_sockets
 
@@ -54,6 +55,70 @@ class WeaponImportTests(unittest.TestCase):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         self.folder = tempfile.TemporaryDirectory(prefix='arsenal-weapon-import-')
         self.addCleanup(self.folder.cleanup)
+
+    def template_material(self, name, prefix):
+        root = Path(self.folder.name)
+        (root / 'Textures').mkdir(exist_ok=True)
+        textures = {}
+        for kind, parameter in (('D', 'Diffuse_VT'), ('N', 'Normal_VT'), ('RMA', 'RMAE_VT')):
+            path = root / 'Textures' / f'{prefix}_{kind}.png'
+            image = bpy.data.images.new(path.stem, 2, 2, alpha=True)
+            image.filepath_raw, image.file_format = str(path), 'PNG'
+            image.save()
+            bpy.data.images.remove(image)
+            textures[parameter] = f'Textures/{path.name}'
+        (root / 'materials.json').write_text(json.dumps({name: textures}), encoding='utf-8')
+        mesh = bpy.data.meshes.new(name)
+        material = bpy.data.materials.new(name)
+        mesh.materials.append(material)
+        obj = bpy.data.objects.new(name, mesh)
+        self.assertEqual(weapon.apply_materials(str(root), [obj]), 1)
+        return root, obj, material
+
+    def test_existing_template_materials_use_catalogue_not_texture_prefix(self):
+        for index, prefix in enumerate(('SM_smg_vip', 'sm_smg_vip_mag', 'T_smg_vip_bigmag')):
+            with self.subTest(prefix=prefix):
+                root, obj, material = self.template_material(f'MI_template_{index}', prefix)
+                del material['arsenal_template_material']
+                for image in export_unreal.material_images(material).values():
+                    image.pack()
+                managed, game = export_unreal.collect_materials([obj], source_root=str(root))
+                self.assertEqual(managed, {})
+                self.assertEqual(game, [material.name])
+
+    def test_new_template_material_keeps_reference_without_catalogue_and_detects_saved_edits(self):
+        _root, obj, material = self.template_material('MI_smg_vip', 'T_smg_vip')
+        images = export_unreal.material_images(material)
+        for image in images.values():
+            image.pack()
+        self.assertEqual(export_unreal.collect_materials([obj]), ({}, ['MI_smg_vip']))
+        image = images['D']
+        image.pixels[0] = 0.75
+        image.update()
+        image.save()
+        self.assertFalse(image.is_dirty)
+        managed, game = export_unreal.collect_materials([obj])
+        self.assertEqual(list(managed), ['MI_smg_vip'])
+        self.assertEqual(game, [])
+        output = str(Path(self.folder.name) / 'custom.png')
+        export_unreal.write_texture(image, output)
+        self.assertTrue(Path(output).is_file())
+
+    def test_legacy_template_with_replaced_or_painted_texture_is_still_exported(self):
+        root, obj, material = self.template_material('MI_smg_vip', 'SM_smg_vip')
+        del material['arsenal_template_material']
+        node = next(node for node in material.node_tree.nodes
+                    if node.type == 'TEX_IMAGE' and export_unreal.image_kind(node) == 'D')
+        original = node.image
+        original.pixels[0] = 0.5
+        self.assertTrue(original.is_dirty)
+        managed, game = export_unreal.collect_materials([obj], source_root=str(root))
+        self.assertEqual(list(managed), ['MI_smg_vip'])
+        self.assertEqual(game, [])
+        node.image = bpy.data.images.new('Custom_D', 2, 2)
+        managed, game = export_unreal.collect_materials([obj], source_root=str(root))
+        self.assertEqual(list(managed), ['MI_smg_vip'])
+        self.assertEqual(game, [])
 
     def test_fbx_imports_strip_weight_lock_metadata_without_touching_existing_rigs(self):
         source = make_rig('fixture')
@@ -323,6 +388,10 @@ class WeaponImportTests(unittest.TestCase):
         cfg = bpy.context.scene.arsenal_cfg
         item = cfg.attachments.add()
         item.mesh_object, item.use_existing = obj, True
+        self.assertNotIn(obj, export_static_mesh.weapon_meshes(rig, bpy.context.scene))
+        item.override_mesh = True
+        self.assertIn(obj, export_static_mesh.weapon_meshes(rig, bpy.context.scene))
+        item.override_mesh = False
         self.assertNotIn(obj, export_static_mesh.weapon_meshes(rig, bpy.context.scene))
         item.use_existing = False
         self.assertIn(obj, export_static_mesh.weapon_meshes(rig, bpy.context.scene))

@@ -436,17 +436,68 @@ def pose_transition(rig, name, sources, duration):
         raise
 
 
-def compose_stages(rig, name, stages, *, reference=None):
+def fit_stage_layout(durations, end_frame):
+    """Proportionally fit authored stage durations to a whole-frame donor duration."""
+    if (not durations or any(not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0
+                             for value in durations)):
+        raise ValueError('Stage durations must be finite and positive.')
+    if (not isinstance(end_frame, (int, float)) or not math.isfinite(end_frame) or end_frame <= 0
+            or not math.isclose(end_frame, round(end_frame), rel_tol=0, abs_tol=1e-5)):
+        raise ValueError('Donor duration must be a positive whole number of frames.')
+    total = sum(durations)
+    if not math.isfinite(total):
+        raise ValueError('Combined stage duration must be finite.')
+    frames, boundaries, elapsed = round(end_frame), [0.0], 0.0
+    for duration in durations[:-1]:
+        elapsed += duration
+        boundaries.append(round(elapsed * frames / total * export.BAKE_SUBSTEPS) / export.BAKE_SUBSTEPS)
+    boundaries.append(float(frames))
+    ranges = list(zip(boundaries, boundaries[1:]))
+    if any(end <= start for start, end in ranges):
+        raise ValueError('Donor duration is too short to fit every stage on the quarter-frame grid.')
+    return ranges
+
+
+def compose_stages(rig, name, stages, *, reference=None, layout=None, end_frame=None, hold_end_poses=None):
     """Compose temporary motion, filling unkeyed channels from the reference's first pose or rest."""
     if not stages:
         raise ValueError(f'{name}: no stage actions were supplied.')
+    holds = [False] * len(stages) if hold_end_poses is None else list(hold_end_poses)
+    if len(holds) != len(stages) or any(not isinstance(value, bool) for value in holds):
+        raise ValueError(f'{name}: each stage needs a boolean end-pose hold setting.')
     slots = [slot_for(action, rig) for action in stages]
     duration = [float(action.frame_range[1] - action.frame_range[0]) for action in stages]
-    if any(value <= 0 or not math.isclose(value * export.BAKE_SUBSTEPS,
+    if any(value < 0 or value == 0 and layout is None or not math.isclose(value * export.BAKE_SUBSTEPS,
                                           round(value * export.BAKE_SUBSTEPS), rel_tol=0, abs_tol=1e-5)
            for value in duration):
         raise ValueError(f'{name}: stages need positive durations on the quarter-frame sample grid.')
-    total = sum(duration)
+    if layout is None:
+        if end_frame is not None:
+            raise ValueError(f'{name}: an end frame requires an explicit stage layout.')
+        total = sum(duration)
+        ranges, elapsed = [], 0.0
+        for length in duration:
+            ranges.append((elapsed, elapsed + length))
+            elapsed += length
+    else:
+        if not isinstance(layout, (tuple, list)) or len(layout) != len(stages):
+            raise ValueError(f'{name}: each stage needs a timeline range.')
+        if not isinstance(end_frame, (int, float)) or not math.isfinite(end_frame) or end_frame <= 0:
+            raise ValueError(f'{name}: the timeline needs a positive end frame.')
+        total = float(end_frame)
+        ranges = []
+        for index, interval in enumerate(layout):
+            if (not isinstance(interval, (tuple, list)) or len(interval) != 2 or
+                    any(not isinstance(value, (int, float)) or not math.isfinite(value) for value in interval)):
+                raise ValueError(f'{name}: invalid stage timeline range.')
+            start, end = interval
+            if (not 0 <= start < end <= total or
+                    any(not math.isclose(value * export.BAKE_SUBSTEPS, round(value * export.BAKE_SUBSTEPS),
+                                         rel_tol=0, abs_tol=1e-5) for value in interval)):
+                raise ValueError(f'{name}: stage ranges must be positive and on the quarter-frame grid.')
+            if ranges and start < ranges[-1][0]:
+                raise ValueError(f'{name}: stage ranges must follow timeline start order.')
+            ranges.append((float(start), float(end)))
     if not math.isclose(total, round(total), rel_tol=0, abs_tol=1e-5):
         raise ValueError(f'{name}: the composed duration must be a whole number of frames.')
     source_data = [action_data(action, slot) for action, slot in zip(stages, slots)]
@@ -454,13 +505,14 @@ def compose_stages(rig, name, stages, *, reference=None):
     reference_values = {key: curve.evaluate(reference.frame_range[0])
                         for key, curve in reference_curves.items()}
     reference_data = action_data(reference, slot_for(reference, rig)) if reference else None
-    signature = digest([name, source_data, reference_data])
+    signature = digest([name, source_data, reference_data] if layout is None else
+                       [name, source_data, reference_data, ranges, total, holds])
     # Authored action ranges do not establish native montage event ownership.
-    timeline, elapsed = [], 1.0
-    for action, slot, data, length in zip(stages, slots, source_data, duration):
+    timeline = []
+    for action, slot, data, (start, end) in zip(stages, slots, source_data, ranges):
         timeline.append({'action': action.name, 'slot': slot.identifier, 'action_signature': digest(data),
-                         'source_frames': list(action.frame_range), 'output_frames': [elapsed, elapsed + length]})
-        elapsed += length
+                         'source_frames': list(action.frame_range), 'output_frames': [1 + start, 1 + end],
+                         'hold_end_pose': holds[len(timeline)]})
     with ExitStack() as copies:
         curves = []
         for action, slot in zip(stages, slots):
@@ -503,11 +555,14 @@ def compose_stages(rig, name, stages, *, reference=None):
         for index in range(len(stages) - 1):
             elapsed += duration[index]
             left_frame, right_frame = stages[index].frame_range[1], stages[index + 1].frame_range[0]
-            for key in modes:
-                if not math.isclose(mode_at(index, key, left_frame), mode_at(index + 1, key, right_frame),
-                                    rel_tol=0, abs_tol=1e-6):
-                    raise ValueError(f'{name}: stage join {index + 1} changes IK/FK, constraint, object '
-                                     f'or custom channel {key[0]}[{key[1]}]. Key matching modes first.')
+            if layout is None or ranges[index + 1][0] >= ranges[index][1]:
+                for key in modes:
+                    if not math.isclose(mode_at(index, key, left_frame), mode_at(index + 1, key, right_frame),
+                                        rel_tol=0, abs_tol=1e-6):
+                        raise ValueError(f'{name}: stage join {index + 1} changes IK/FK, constraint, object '
+                                         f'or custom channel {key[0]}[{key[1]}]. Key matching modes first.')
+            if layout is not None:
+                continue
             changed = set()
             for bone_name in names:
                 bone = rig.pose.bones[bone_name]
@@ -536,15 +591,55 @@ def compose_stages(rig, name, stages, *, reference=None):
             samples, previous = {}, {}
             for frame in export.bake_frames(1, 1 + round(total)):
                 offset, index = frame - 1, 0
-                while index < len(duration) - 1 and offset >= duration[index] - 1e-7:
-                    offset -= duration[index]
-                    index += 1
-                source_frame = min(float(stages[index].frame_range[1]),
-                                   float(stages[index].frame_range[0]) + offset)
+                if layout is None:
+                    while index < len(duration) - 1 and offset >= duration[index] - 1e-7:
+                        offset -= duration[index]
+                        index += 1
+                    source_frame = min(float(stages[index].frame_range[1]),
+                                       float(stages[index].frame_range[0]) + offset)
+                else:
+                    # A later clip takes over permanently, including when its span
+                    # is contained by an earlier clip.
+                    active = [i for i, (start, _end) in enumerate(ranges) if start <= offset] or [0]
+                    blends = []
+                    for position, current in enumerate(active):
+                        start, end = ranges[current]
+                        fraction = max(0.0, min(1.0, (offset - start) / (end - start)))
+                        current_frame = float(stages[current].frame_range[0]) + fraction * duration[current]
+                        if position:
+                            previous_index, previous_frame, _weight = blends[-1]
+                            overlap_end = min(ranges[previous_index][1], end)
+                            if offset <= overlap_end and any(
+                                    not math.isclose(mode_at(previous_index, key, previous_frame),
+                                                     mode_at(current, key, current_frame),
+                                                     rel_tol=0, abs_tol=1e-6) for key in modes):
+                                raise ValueError(f'{name}: overlapping stages change a mode during the blend.')
+                            overlap = overlap_end - start
+                            weight = min(1.0, max(0.0, (offset - start) / overlap)) if overlap > 0 else 1.0
+                        else:
+                            weight = 1.0
+                        blends.append((current, current_frame, weight * weight * (3 - 2 * weight)))
+                    current = active[-1]
+                    following = current + 1
+                    if (following < len(stages) and not holds[current]
+                            and ranges[current][1] < offset < ranges[following][0]):
+                        weight = ((offset - ranges[current][1]) /
+                                  (ranges[following][0] - ranges[current][1]))
+                        blends.append((following, float(stages[following].frame_range[0]),
+                                       weight * weight * (3 - 2 * weight)))
+                    index, source_frame, _weight = blends[-1]
                 row = {}
                 for bone_name in names:
                     bone = rig.pose.bones[bone_name]
-                    transform = basis_at(bone, curves[index], source_frame, reference_values).decompose()
+                    if layout is None:
+                        transform = basis_at(bone, curves[index], source_frame, reference_values).decompose()
+                    else:
+                        first, first_frame, _weight = blends[0]
+                        transform = basis_at(bone, curves[first], first_frame, reference_values).decompose()
+                        for other, other_frame, weight in blends[1:]:
+                            right = basis_at(bone, curves[other], other_frame, reference_values).decompose()
+                            transform = (transform[0].lerp(right[0], weight), transform[1].slerp(right[1], weight),
+                                         transform[2].lerp(right[2], weight))
                     for join, (boundary, half_width, changed) in enumerate(boundaries):
                         if bone_name not in changed or abs(frame - 1 - boundary) >= half_width:
                             continue
@@ -619,7 +714,7 @@ def planned_actions(scene, rig):
 
 
 @contextmanager
-def resolved_plans(scene, rig, plans):
+def resolved_plans(scene, rig, plans, *, exporting=True):
     from . import animation_families
     generated = []
     resolved = []
@@ -633,7 +728,9 @@ def resolved_plans(scene, rig, plans):
                 generated.append(action)
             elif isinstance(action, animation_families.PlannedStages):
                 try:
-                    action, slot = compose_stages(rig, action.name, action.sources, reference=action.reference)
+                    action, slot = compose_stages(
+                        rig, action.name, action.sources, reference=action.reference,
+                        **animation_families.recipe_timing(scene, action, exporting=exporting))
                 except ValueError as error:
                     raise export.RecipeSkipped(str(error)) from error
                 generated.append(action)
@@ -656,7 +753,8 @@ def resolved_plans(scene, rig, plans):
                     base, aim = recipe.sources[-2:]
                     try:
                         source, source_slot = compose_stages(
-                            rig, recipe.name, recipe.sources[:recipe.stage_count], reference=base)
+                            rig, recipe.name, recipe.sources[:recipe.stage_count], reference=base,
+                            **animation_families.recipe_timing(scene, recipe, exporting=exporting))
                     except ValueError as error:
                         raise export.RecipeSkipped(str(error)) from error
                     generated.append(source)
@@ -753,6 +851,8 @@ def clear_previews(scene):
     if rig and rig.animation_data and saved:
         rig.animation_data.use_nla = saved['nla']
         scene.frame_start, scene.frame_end = saved['range']
+        if 'fps' in saved:
+            scene.render.fps, scene.render.fps_base = saved['fps']
     if rig and rig.animation_data and rig.animation_data.action in actions:
         rig.animation_data.action = state.previous_action
         if state.previous_action and state.previous_slot < len(state.previous_action.slots):

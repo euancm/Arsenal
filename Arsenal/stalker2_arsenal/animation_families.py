@@ -1,12 +1,15 @@
 """Artist-facing action slots backed by exact donor names."""
 
 from dataclasses import dataclass
+import json
+import math
 import re
 
 import bpy
 from bpy.app.handlers import persistent
 
 from . import export_animation as export
+from . import recipe_events
 from .weapon_cfg import FIRE_MODES
 
 
@@ -101,16 +104,117 @@ class ARSENAL_FamilySection(bpy.types.PropertyGroup):
     expanded: bpy.props.BoolProperty(default=False)
 
 
+def _recipe_action_changed(self, context):
+    for timeline in self.id_data.arsenal_families.timelines:
+        if any(stage.as_pointer() == self.as_pointer() for stage in timeline.stages):
+            timeline.customized = True
+            recipe_events.timing_changed(timeline, context)
+            break
+
+
+class ARSENAL_RecipeStage(bpy.types.PropertyGroup):
+    slot_key: bpy.props.StringProperty()
+    use_action: bpy.props.BoolProperty(default=False)
+    action: bpy.props.PointerProperty(type=bpy.types.Action, update=_recipe_action_changed)
+    visual_track: bpy.props.IntProperty(default=0, min=0, max=1)
+    enabled: bpy.props.BoolProperty(default=True)
+    metadata: bpy.props.StringProperty(default='{}', options={'HIDDEN'})
+    start: bpy.props.FloatProperty(name='Start', min=0, step=25, update=recipe_events.timing_changed)
+    end: bpy.props.FloatProperty(name='End', min=0, step=25, update=recipe_events.timing_changed)
+    hold_end_pose: bpy.props.BoolProperty(
+        name='Hold End Pose in Gap', default=False, update=_recipe_action_changed,
+        description='Hold this clip final pose until the next clip starts; otherwise blend across the gap')
+
+
+class ARSENAL_RecipeTimeline(bpy.types.PropertyGroup):
+    stages: bpy.props.CollectionProperty(type=ARSENAL_RecipeStage)
+    montages: bpy.props.CollectionProperty(type=recipe_events.ARSENAL_RecipeMontage)
+    active: bpy.props.BoolProperty()
+    expanded: bpy.props.BoolProperty()
+    end_frame: bpy.props.IntProperty(name='End', min=1, default=1, update=recipe_events.timing_changed)
+    fps: bpy.props.FloatProperty()
+    donor_duration: bpy.props.FloatProperty()
+    binding: bpy.props.StringProperty()
+    baseline: bpy.props.StringProperty()
+    customized: bpy.props.BoolProperty(default=False)
+    events_expanded: bpy.props.BoolProperty(default=False)
+
+
+def stage_action(scene, stage):
+    if getattr(stage, 'use_action', False):
+        return stage.action
+    slot = scene.arsenal_families.slots.get(stage.slot_key)
+    return slot.action if slot else None
+
+
+def recipe_source_keys(scene, timeline):
+    keys = {stage.slot_key for stage in timeline.stages if not stage.use_action}
+    output_state = _state_output(timeline.name)
+    if output_state and _configured_state(scene, output_state[0]):
+        keys.update((_stage_keys(scene, timeline.name) or ())[-2:])
+    else:
+        keys.add('core:idle')
+    return sorted(keys)
+
+
+def scale_recipe(timeline, length):
+    """Scale clips and native events together, preserving their relative placement."""
+    if length < 1:
+        raise ValueError('Recipe length must be at least one frame.')
+    if length == timeline.end_frame:
+        return
+    ratio = length / timeline.end_frame
+    ranges = [(round(stage.start * ratio * 4) / 4, round(stage.end * ratio * 4) / 4)
+              for stage in timeline.stages]
+    if any(end <= start for start, end in ranges):
+        raise ValueError('This length would make a clip shorter than a quarter frame.')
+    event_ranges = [(event, event.start * ratio, event.end * ratio)
+                    for montage in timeline.montages for event in montage.events]
+    timeline.end_frame = length
+    for stage, (start, end) in zip(timeline.stages, ranges):
+        stage.start, stage.end = start, end
+    for event, start, end in event_ranges:
+        event.start, event.end = start, end
+
+
+ENABLED_KEY = 'arsenal_use_action_mapping'
+
+
+def _get_enabled(self):
+    # Projects saved before this switch existed keep using a mapping they had already refreshed.
+    return bool(self.get(ENABLED_KEY, self.initialized))
+
+
+def _set_enabled(self, value):
+    self[ENABLED_KEY] = bool(value)
+
+
 class ARSENAL_FamilyState(bpy.types.PropertyGroup):
     slots: bpy.props.CollectionProperty(type=ARSENAL_FamilySlot)
+    timelines: bpy.props.CollectionProperty(type=ARSENAL_RecipeTimeline)
     sections: bpy.props.CollectionProperty(type=ARSENAL_FamilySection)
+    enabled: bpy.props.BoolProperty(
+        name='Use Action Mapping', get=_get_enabled, set=_set_enabled,
+        description='Generate derived animations from mapped family actions. When off, export only '
+                    'rig actions named after the template\'s original animations')
     initialized: bpy.props.BoolProperty(default=False)
     include_inspect: bpy.props.BoolProperty(
         name='Add Inspect Slot', description='Show an optional custom inspect action slot')
     generate_recipes: bpy.props.BoolProperty(
         name='Generate Missing Variants', default=True,
         description='Derived family outputs are always generated from authored inputs')
+    edit_event_timing: bpy.props.BoolProperty(
+        name='Custom Event Timings (WIP)', default=False,
+        description='Enable captured event editing and mandatory review for all recipes. '
+                    'When off, reuse ZoneKit montage events, retaining their clip-relative timing '
+                    'when animation durations change')
     summary: bpy.props.StringProperty()
+
+
+def active_state(scene):
+    """Mapping state used for export, or None for traditional template-named export."""
+    state = getattr(scene, 'arsenal_families', None)
+    return state if state and state.enabled and state.initialized else None
 
 
 def _magazine_bindings(cfg):
@@ -238,7 +342,7 @@ def _action_signature(action):
 def _refresh_signature(scene, rig):
     cfg, settings = scene.arsenal_cfg, scene.stalker2_animation_importer
     return (
-        rig.as_pointer(), settings.animation_root, settings.weapon_name,
+        rig.as_pointer(), settings.animation_root, settings.weapon_name, scene.arsenal_families.edit_event_timing,
         tuple(sorted(cfg.fire_modes)),
         tuple((item.name, item.kind, item.use_existing, item.existing_sid, item.template_sid, item.preinstalled)
               for item in cfg.attachments),
@@ -253,7 +357,7 @@ def _refresh_signature(scene, rig):
 def request_refresh(scene, rig):
     """Schedule a refresh outside UI drawing, coalescing changes to the same scene."""
     state = scene.arsenal_families
-    if not state.initialized or rig is None:
+    if not state.initialized or not state.enabled or rig is None:
         return
     scene_id, rig_id = scene.as_pointer(), rig.as_pointer()
     if _snapshots.get(scene_id) == _refresh_signature(scene, rig) or scene_id in _pending:
@@ -265,7 +369,7 @@ def request_refresh(scene, rig):
         if current_scene is None or not hasattr(current_scene, 'arsenal_families'):
             return None
         current_rig = next((obj for obj in current_scene.objects if obj.as_pointer() == rig_id), None)
-        if current_rig is None or not current_scene.arsenal_families.initialized:
+        if current_rig is None or active_state(current_scene) is None:
             return None
         signature = _refresh_signature(current_scene, current_rig)
         if _snapshots.get(scene_id) != signature:
@@ -406,6 +510,7 @@ def scan_and_refresh(scene, rig):
         raise ValueError('Choose an exported-files folder and donor weapon before refreshing.')
     pairs, _player, _weapon, ambiguous = export.importer._scan_library(root, settings.weapon_name.strip())
     refresh(scene, rig, pairs)
+    refresh_timelines(scene, pairs)
     if ambiguous:
         scene.arsenal_families.summary = 'Ambiguous donor names were omitted: ' + ', '.join(ambiguous)
 
@@ -422,6 +527,7 @@ class PlannedStages:
     sources: tuple
     fallback: bool = False
     reference: bpy.types.Action | None = None
+    timeline: ARSENAL_RecipeTimeline | None = None
 
 
 @dataclass(frozen=True)
@@ -432,6 +538,7 @@ class PlannedPose:
     blend_out: float = 0
     stage_count: int = 0
     fallback: bool = False
+    timeline: ARSENAL_RecipeTimeline | None = None
 
 
 @dataclass(frozen=True)
@@ -646,8 +753,8 @@ def _recipe_source(slot):
 
 
 def grip_slot(scene):
-    state = getattr(scene, 'arsenal_families', None)
-    if not state or not state.initialized:
+    state = active_state(scene)
+    if not state:
         return None
     slots = [slot for slot in state.slots
              if slot.key.startswith('configured:grip:') and _recipe_source(slot)]
@@ -657,36 +764,183 @@ def grip_slot(scene):
     return slots[0] if slots else None
 
 
+def timeline_values(timeline):
+    values = {'end': timeline.end_frame,
+              'stages': [(stage.slot_key, stage.start, stage.end) for stage in timeline.stages]}
+    if getattr(timeline, 'customized', False) or any(stage.use_action for stage in timeline.stages):
+        values['actions'] = [(stage.action.name if stage.action else '', stage.use_action, stage.enabled)
+                             for stage in timeline.stages]
+    if any(getattr(stage, 'hold_end_pose', False) for stage in timeline.stages):
+        values['hold_end_poses'] = [stage.hold_end_pose for stage in timeline.stages]
+    return values
+
+
+def refresh_timelines(scene, pairs, *, reset=''):
+    """Initialize donor-fitted per-output layouts without overwriting existing edits."""
+    from . import animation_variants
+    state = active_state(scene)
+    if state is None:
+        return
+    for timeline in state.timelines:
+        timeline.active = False
+    for name, player, weapon in pairs:
+        timeline = state.timelines.get(name)
+        if not (timeline and timeline.customized) and any(
+                slot.active and slot.overridden and slot.target.casefold() == name.casefold()
+                and (slot.action or not slot.optional) for slot in state.slots):
+            continue
+        keys = _stage_keys(scene, name)
+        if not keys and not (timeline and timeline.customized):
+            continue
+        keys = keys or ()
+        output_state = _state_output(name)
+        if output_state and _configured_state(scene, output_state[0]):
+            keys = keys[:-2]
+        slots = [state.slots.get(key) for key in keys]
+        timeline = state.timelines.get(name)
+        references = timeline is not None and any(stage.use_action for stage in timeline.stages)
+        if not (timeline and timeline.customized or references) and not all(_recipe_source(slot) for slot in slots):
+            continue
+        binding = json.dumps([player, weapon, list(keys)])
+        if timeline is not None and name != reset:
+            timeline.active = True
+            try:
+                compatible = (json.loads(timeline.binding)[:2] == [player, weapon] if timeline.customized
+                              else timeline.binding == binding)
+            except (TypeError, ValueError):
+                compatible = False
+            if not compatible:
+                raise ValueError(f'{name}: donor or stage mapping changed; reset its recipe timeline.')
+            legacy = [(stage, stage_action(scene, stage)) for stage in timeline.stages if not stage.use_action]
+            if any(action is None for _stage, action in legacy):
+                raise ValueError(f'{name}: choose an existing Action for every recipe clip.')
+            if legacy:
+                customized = timeline.customized
+                baseline = json.loads(timeline.baseline) if timeline.baseline else None
+                for stage, action in legacy:
+                    stage.action, stage.use_action = action, True
+                timeline.customized = customized
+                if baseline is not None:
+                    baseline.setdefault('actions', timeline_values(timeline)['actions'])
+                    timeline.baseline = json.dumps(baseline)
+            if not math.isclose(timeline.fps, 30, abs_tol=0.0001):
+                old_baseline = json.loads(timeline.baseline) if timeline.baseline else None
+                if timeline.fps <= 0:
+                    raise ValueError(f'{name}: invalid recipe frame rate; reset its timeline.')
+                length = max(1, round(timeline.end_frame * 30 / timeline.fps))
+                ratio = length / timeline.end_frame
+                scale_recipe(timeline, length)
+                timeline.fps = 30
+                if old_baseline:
+                    old_baseline['end'] = max(1, round(old_baseline['end'] * ratio))
+                    old_baseline['stages'] = [[key, round(start * ratio * 4) / 4, round(end * ratio * 4) / 4]
+                                              for key, start, end in old_baseline['stages']]
+                    timeline.baseline = json.dumps(old_baseline)
+            continue
+        # Like paired FBX export, use the actual weapon clip unless it is an idle stand-in.
+        pair = (name, player, weapon)
+        stand_in = export.importer.stand_in_half(pair)
+        donors = [path for kind, path in (('player', player), ('weapon', weapon)) if kind != stand_in]
+        if not donors:
+            raise ValueError(f'{name}: no real donor clip is available for timeline timing.')
+        fps = 30
+        seconds = [export.fbx_take_duration(path) for path in donors]
+        if any(not math.isclose(value, seconds[0], rel_tol=0, abs_tol=0.0001) for value in seconds[1:]):
+            raise ValueError(f'{name}: player and weapon donor durations differ.')
+        frames = seconds[0] * fps
+        if not math.isclose(frames, round(frames), rel_tol=0, abs_tol=0.01):
+            raise ValueError(f'{name}: donor duration is not a whole number of export frames.')
+        ranges = animation_variants.fit_stage_layout(
+            [float(slot.action.frame_range[1] - slot.action.frame_range[0]) for slot in slots], round(frames))
+        if timeline is None:
+            timeline = state.timelines.add()
+            timeline.name = name
+        timeline.stages.clear()
+        for index, (key, (start, end)) in enumerate(zip(keys, ranges)):
+            stage = timeline.stages.add()
+            stage.slot_key, stage.start, stage.end = key, start, end
+            stage.action, stage.use_action = slots[index].action, True
+            stage.visual_track = index % 2
+        timeline.customized = False
+        timeline.end_frame, timeline.fps = round(frames), fps
+        timeline.donor_duration, timeline.binding, timeline.active = seconds[0], binding, True
+        timeline.baseline = json.dumps(timeline_values(timeline))
+        for montage in timeline.montages:
+            recipe_events.populate_events(timeline, montage)
+    loaded = recipe_events.load_setup_events(scene)
+    if loaded:
+        state.summary += f' Automatically loaded {loaded} montage event captures; review after custom timing edits.'
+
+
+def recipe_timing(scene, recipe, *, exporting=True):
+    timeline = recipe.timeline
+    if timeline is None:
+        return {}
+    if not math.isclose(timeline.fps, scene.render.fps / scene.render.fps_base, rel_tol=0, abs_tol=0.0001):
+        raise ValueError(f'{recipe.name}: donor frame rate changed; recipes require 30 FPS. '
+                         'Export the donor animation library at 30 FPS.')
+    keys = _stage_keys(scene, recipe.name)
+    if isinstance(recipe, PlannedPose):
+        keys = keys[:-2] if keys else None
+    if not getattr(timeline, 'customized', False) and (
+            keys is None or sorted(keys) != sorted(stage.slot_key for stage in timeline.stages)):
+        raise ValueError(f'{recipe.name}: stage mapping changed; reset its timeline.')
+    if exporting and scene.arsenal_families.edit_event_timing and (
+            timeline.montages or json.dumps(timeline_values(timeline)) != timeline.baseline):
+        recipe_events.payloads(scene, timeline, require_complete=json.dumps(timeline_values(timeline)) != timeline.baseline)
+    stages = sorted((stage for stage in timeline.stages if getattr(stage, 'enabled', True)),
+                    key=lambda stage: stage.start)
+    return {'layout': [(stage.start, stage.end) for stage in stages],
+            'hold_end_poses': [getattr(stage, 'hold_end_pose', False) for stage in stages],
+            'end_frame': timeline.end_frame}
+
+
 def stage_recipes(scene, pairs, occupied, candidates=()):
-    state = getattr(scene, 'arsenal_families', None)
-    if not state or not state.initialized:
+    state = active_state(scene)
+    if not state:
         return [], set()
     planned, consumed = [], set()
     for name, _player, _weapon in pairs:
-        keys = _stage_keys(scene, name)
-        if not keys or name.casefold() in occupied:
+        timeline = state.timelines.get(name)
+        customized = timeline is not None and timeline.customized
+        keys = _stage_keys(scene, name) or ()
+        if not keys and not customized or name.casefold() in occupied:
             continue
         slots = [state.slots.get(key) for key in keys]
-        if not all(_recipe_source(slot) for slot in slots):
+        references = timeline is not None and any(stage.use_action for stage in timeline.stages)
+        if not customized and not references and not all(_recipe_source(slot) for slot in slots):
             continue
         output_state = _state_output(name)
         stateful = output_state and _configured_state(scene, output_state[0])
         stages = slots[:-2] if stateful else slots
-        fallback = magazine_recipe(output_state[1] if output_state else name)[0] != 'default' and all(
-            key.startswith('core:') for key in (keys[:-2] if stateful else keys))
-        sources = tuple(slot.action for slot in slots)
+        magazine = magazine_recipe(output_state[1] if output_state else name)
+        fallback = bool(magazine and magazine[0] != 'default' and all(
+            key.startswith('core:') for key in (keys[:-2] if stateful else keys)))
+        sources = tuple(slot.action if slot else None for slot in slots)
         idle = state.slots.get('core:idle')
+        if timeline is not None:
+            stage_keys = keys[:-2] if stateful else keys
+            if not customized and sorted(stage_keys) != sorted(stage.slot_key for stage in timeline.stages):
+                raise ValueError(f'{name}: stage mapping changed; reset its recipe timeline.')
+            ordered_stages = sorted((stage for stage in timeline.stages if stage.enabled), key=lambda stage: stage.start)
+            ordered = tuple(stage_action(scene, stage) for stage in ordered_stages)
+            if not ordered or any(action is None for action in ordered):
+                raise ValueError(f'{name}: add at least one clip and choose an existing Action for every clip.')
+            sources = ordered + sources[-2:] if stateful else ordered
+            if any(action is None for action in sources):
+                raise ValueError(f'{name}: assign the required base and aimed poses for this state recipe.')
         planned.append(PlannedPose(name, sources, blend_in=10, blend_out=10,
-                                   stage_count=len(stages), fallback=fallback) if stateful
+                                   stage_count=len(sources) - 2, fallback=fallback, timeline=timeline) if stateful
                        else PlannedStages(name, sources, fallback=fallback,
-                                          reference=idle.action if _recipe_source(idle) else None))
+                                          reference=idle.action if _recipe_source(idle) else None,
+                                          timeline=timeline))
         consumed.update(keys)
     return planned, consumed
 
 
 def pose_recipes(scene, pairs, occupied):
-    state = getattr(scene, 'arsenal_families', None)
-    if not state or not state.initialized:
+    state = active_state(scene)
+    if not state:
         return [], set()
     planned, consumed = [], set()
     for name, _player, _weapon in pairs:
@@ -712,8 +966,8 @@ def pose_recipes(scene, pairs, occupied):
 
 
 def transition_recipes(scene, pairs, occupied):
-    state = getattr(scene, 'arsenal_families', None)
-    if not state or not state.initialized:
+    state = active_state(scene)
+    if not state:
         return [], set()
     planned, consumed = [], set()
     for name, _player, _weapon in pairs:
@@ -728,8 +982,8 @@ def transition_recipes(scene, pairs, occupied):
 
 
 def recipe_warnings(scene, pairs, outputs):
-    state = getattr(scene, 'arsenal_families', None)
-    if not state or not state.initialized:
+    state = active_state(scene)
+    if not state:
         return []
     warnings = []
     for name, _player, _weapon in pairs:
@@ -749,8 +1003,8 @@ def recipe_warnings(scene, pairs, outputs):
 
 
 def overrides(scene, rig, consumed=(), recipe_outputs=()):
-    state = getattr(scene, 'arsenal_families', None)
-    if not state or not state.initialized:
+    state = active_state(scene)
+    if not state:
         return [], set(), []
     planned, replaced, warnings, warned_missing = [], set(), [], set()
     grip = grip_slot(scene)
@@ -810,4 +1064,5 @@ def overrides(scene, rig, consumed=(), recipe_outputs=()):
     return planned, replaced, warnings
 
 
-CLASSES = (ARSENAL_FamilySlot, ARSENAL_FamilySection, ARSENAL_FamilyState)
+CLASSES = (*recipe_events.CLASSES, ARSENAL_FamilySlot, ARSENAL_FamilySection, ARSENAL_RecipeStage,
+           ARSENAL_RecipeTimeline, ARSENAL_FamilyState)

@@ -1,7 +1,10 @@
 """Run with Python: verify which template packages setup exports, without starting ZoneKit."""
+import base64
 import importlib.util
+import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -297,7 +300,7 @@ class SetupOrderTests(unittest.TestCase):
                 'copies': []}
         calls = []
         library = SimpleNamespace(does_directory_exist=Mock(return_value=True),
-                                  save_directory=Mock(side_effect=lambda *a, **k: calls.append('save')))
+                                  save_directory=Mock(side_effect=lambda *a, **k: calls.append('save') or True))
         config = {'template': 'TemplatePistol', 'weapon': 'gun', 'mod': 'TestMod', 'export_dir': 'EXPORT'}
         recorded = lambda name, result=None: Mock(side_effect=lambda *a, **k: calls.append(name) or result)
         with patch.object(setup, 'CONFIG', config), \
@@ -311,11 +314,43 @@ class SetupOrderTests(unittest.TestCase):
                 patch.object(setup, 'checkout_copies', recorded('checkout', [])), \
                 patch.object(setup, 'run_rename', return_value=0), \
                 patch.object(setup, 'patch_references'), patch.object(setup, 'check_montages'), \
+                patch.object(setup, 'export_recipe_montages', recorded('capture')), \
                 patch.object(setup, 'tidy_redirectors', return_value=0), \
                 patch.object(setup, 'check_references', return_value=0), \
                 patch.object(setup, 'write_report'):
             setup._main()
-        self.assertEqual(calls, [['/Game/A', '/Game/Gun'], 'sockets', 'textures', 'checkout', 'save', [body]])
+        self.assertEqual(calls, [['/Game/A', '/Game/Gun'], 'sockets', 'textures', 'checkout', 'save', 'capture', [body]])
+
+
+class MontageCaptureTests(unittest.TestCase):
+    def test_saved_mod_bytes_are_exported_and_shared_or_unsupported_assets_are_reported(self):
+        timing = SimpleNamespace(lengths=[4], retime=Mock(), timeline_snapshot=lambda: {
+            'segments': [{'sequence': '/TestMod/Sequence'}], 'events': [], 'source_package_digest': 'digest'})
+        patcher = SimpleNamespace(MontageTiming=Mock(side_effect=[timing, ValueError('unsupported layout')]),
+                                  PatchError=RuntimeError)
+        plan = {'selection': {'montages': ['good', 'unsupported', 'shared']},
+                'copies': [('good', '', '/TestMod/MG_Good'), ('unsupported', '', '/TestMod/MG_Unsupported'),
+                           ('shared', '', '/Game/MG_Shared'), ('sequence', '', '/TestMod/Sequence')]}
+        with tempfile.TemporaryDirectory() as root:
+            asset = Path(root) / 'saved.uasset'
+            original = b'saved mod montage bytes'
+            asset.write_bytes(original)
+            config = {'mod': 'TestMod', 'weapon': 'newgun', 'export_dir': root}
+            with patch.object(setup, 'load_patcher', return_value=patcher), \
+                    patch.object(setup, 'mod_file', return_value=str(asset)) as mod_file, \
+                    patch.object(setup, 'warn') as warn:
+                path = setup.export_recipe_montages(plan, config)
+            catalogue = json.loads(Path(path).read_text(encoding='utf-8'))
+            self.assertEqual((catalogue['version'], catalogue['mod'], catalogue['weapon']), (1, 'TestMod', 'newgun'))
+            self.assertEqual(len(catalogue['montages']), 1)
+            entry = catalogue['montages'][0]
+            self.assertEqual((entry['package'], entry['sequence']), ('/TestMod/MG_Good', '/TestMod/Sequence'))
+            self.assertEqual(base64.b64decode(entry['source_data']), original)
+            self.assertEqual(asset.read_bytes(), original)
+            self.assertEqual(mod_file.call_count, 2)
+            self.assertEqual(warn.call_count, 2)
+            self.assertIn('unsupported layout', warn.call_args_list[0].args[0])
+            self.assertIn('not mod-owned', warn.call_args_list[1].args[0])
 
 
 if __name__ == '__main__':

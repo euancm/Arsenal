@@ -1,6 +1,6 @@
 # STALKER 2 Arsenal Development Plan
 
-Updated: 2026-12-06. Packaged add-on: **1.2.0**; Action Mapping recipes remain experimental.
+Updated: 2026-12-11. Packaged add-on: **1.3.0**; Action Mapping recipes remain experimental.
 
 ## Goal and scope
 
@@ -32,7 +32,7 @@ and the focused regressions for reproducible technical evidence.
    when intentionally patching the selected vanilla item.
 5. **Action Mapping** (experimental recipe workflow): assign essential poses, motions and magazine
    stages. Derived transitions, reloads, magazine operations and aimed variants generate
-   automatically with authored durations, short stage-join blends and blocking mode checks;
+   automatically with donor-fitted editable recipe timelines and blocking mode checks;
    supported native montage timelines follow recipe durations. Gameplay review remains required.
 6. **Export All:** validate before writing, export assets and CFGs, and generate
    a fresh self-contained ZoneKit importer. Unchanged animation, mesh and texture
@@ -45,8 +45,80 @@ and the focused regressions for reproducible technical evidence.
    Blender's Text Editor. Install/distribute its verified release copy and test
    in game. No CMD launcher or manual dependency editing is required.
 
+### Animation Recipes sidebar redesign (1.3.0)
+
+- The **Recipes** N-panel tab replaces the normal viewport-overlay workflow.
+  Two visual-only lanes support Action selection/replacement, reference deletion,
+  moving/stretching, ruler scrubbing and one active normal-playback preview.
+- Initialization/migration captures independent Action pointers. Mapping-slot changes
+  do not replace existing recipe references; explicit reset uses the current mapping.
+  Source Actions are not copied for authoring or edited/deleted by recipe operations.
+- Timing is fixed at 30 FPS. Length changes scale clips and captured events together;
+  quarter-frame clip ranges are validated before applying a scale.
+  Full intersections determine crossfades. Multiple clips compose in start order;
+  later clips take over permanently, including contained clips, avoiding reappearance
+  discontinuities. Visual-track changes affect neither output nor event review.
+- **Sounds & gameplay events** exposes captured player/weapon markers, state spans,
+  precise frame dialogs and explicit review only with **Custom Event Timings (WIP)**
+  enabled for all recipes. The default reuses current ZoneKit events/sections with
+  clip-relative proportional adaptation, including supported multi-segment montages,
+  without requiring captures or review. Stored Blender event edits remain intact but
+  do not block default motion preview/export. Native payload/fingerprint protections
+  remain in the opt-in event-editing path. New custom recipes bind existing
+  template outputs, not new Blueprint routing.
+- The sidebar draw callback has no RNA-operator owner. Only a pointer gesture is
+  modal; cancel/save/load/disable clean up buffered edits and timers. Category selection
+  waits for Blender to draw its runtime enum; search enum strings/IDs remain cached.
+- Automated evidence: 175 focused recipe/evaluator/registration tests passed on
+  Blender 5.2.2 and 5.3; 226 plain-Python setup/timing/import/protection tests passed.
+  New regressions cover default export without capture/review, ignored stale event
+  bounds/catalogues, opt-in controls and repeatable multi-segment native timing reuse.
+  Interactive desktop delivery was unreliable: sidebar alignment, actual mouse/keymap
+  routing, scrolling and viewport maximization still require a human smoke test.
+  Gameplay animation/event acceptance remains separate. No real weapon project was
+  changed during those checks. Version 1.3.0 packages this workflow; existing generated
+  project scripts still require regeneration.
+
+#### Animation Recipes TODOs (user feedback, 2026-12-10)
+
+Requests and implementation status:
+
+- [ ] Decouple timeline length from clip scaling. Clicking **Length** and typing a
+  frame count should be the only way to change the timeline's duration, allowing
+  shortening as well as lengthening without rescaling any clips. Dragging a clip
+  farther right should not automatically extend the timeline. Define safe handling
+  for clips beyond a newly shortened end when implementing.
+- [ ] Replace the previous **Action Mapping** function/section completely with
+  **Animation Recipes**; integrate into the same N-panel sidebar item if possible.
+- [x] Gap behaviour (2026-12-11): blend from the preceding final pose to the next
+  starting pose by default, including existing saved clips. Each outgoing clip has
+  **Hold End Pose in Gap** in recipe **...** options to opt into holding instead.
+  Clip timing, overlaps and leading/trailing holds are unchanged. The setting follows
+  the clip through timeline edits and participates in composition/export signatures,
+  live/drag preview invalidation and event review. All 159 focused Blender 5.2.2
+  composition, mapping, sidebar and timeline tests pass, including different endpoint
+  poses, per-clip holds, unchanged source actions and snapshot-based drag previews.
+- [ ] Improve responsiveness when moving or resizing clips.
+- [ ] Make clip resize handles easier to click.
+- [ ] Prevent accidental clip deletion from misclicking the **X** button.
+
 Generated scripts embed source. Updating/reloading the add-on does not update
 previously exported scripts: regenerate them before testing fixes.
+
+### Template material references (development source)
+
+- Unchanged donor texture sets reuse original game materials, including Viper's `SM_`,
+  `sm_` and `T_` textures. New imports retain pixel fingerprints; existing blends use
+  their donor `materials.json` and unmodified source PNGs. Changed texture sets remain
+  mod-owned exports rather than being mistaken for game references.
+- The importer resolves referenced game materials without creating/saving local copies
+  or loading deleted local namesakes. Missing originals fail explicitly. Both material
+  instances and base materials are supported; game assets are never saved.
+- Invalid donor catalogues block Export All before writing files. Generated manifests
+  omit the referenced templates' material/texture copies; old files are not deleted.
+- Validation: 50 focused cases passed on each of Blender 5.2.2 and 5.3, with two optional
+  external-fixture cases skipped on each; 185 plain-Python setup/import tests passed.
+  Native ZoneKit acceptance remains a user test. No real mod assets were modified.
 
 ## Package 1.2.0
 
@@ -130,8 +202,8 @@ previously exported scripts: regenerate them before testing fixes.
   flash fix, standard-tree upgrades, stock and composed icons. Individual scope,
   world-placement and texture changes still need their own retests.
 - The prepared Viper release starts without crashes and custom technician
-  installation works. This does **not** close the missing-node, replacement
-  visibility or default-layer reports below.
+  installation works. The user now reports mesh visibility appears fixed;
+  missing-node and default-layer reports below remain open.
 - The actual saved Viper `inspect` action (frames 1-132) baked both FBXs in a
   disposable Blender 5.3 run without saving the project or changing normal exports.
   Native ZoneKit tests passed clean montage creation, changed-duration rebuilds,
@@ -190,16 +262,109 @@ remain pending.
 
 ## Active work and acceptance
 
+### Release 1.3.0
+
+- Packages the two-track Animation Recipes sidebar, normal-playback preview, full-overlap
+  blends and default gap blends with per-clip holds. Default exports reuse ZoneKit event
+  timing; custom event editing remains opt-in.
+- Includes upgrade slot grids, overflow arrangement and standalone upgrade prototypes
+  with genuinely empty requirements, plus template-material, socket/image and independent
+  distribution-patch fixes accumulated since 1.2.0.
+- Release checks: 335 plain-Python tests (332 passed, three optional skips); 472
+  disposable Blender 5.2.2 tests (469 passed, three optional skips) cover source registration,
+  mapping/recipes, export, images, CFG/upgrades, sockets and import/retargeting. The event-timing expectation
+  was updated for the per-clip hold parameter; catalogue comparisons normalize line
+  endings so clean Git snapshots work on Windows too. No real mod fixtures were modified.
+- The 62-entry install ZIP was built outside the checkout from staged Git bytes.
+  Every packaged entry matched its staged blob or LFS SHA-256; both Blender libraries
+  opened and the extracted add-on registered, reloaded and unregistered in Blender 5.2.2.
+  Python 3.11 grammar, JSON, 100 local documentation links and whitespace checks passed.
+- Upgrade placement is confirmed in game; the latest phantom-requirement fix and
+  donor-specific gameplay animation/event, inspect and component-image acceptance
+  remain separate. Existing generated scripts must be regenerated after updating.
+
+### Upgrade layout and donor requirements (2026-12-11)
+
+- Read-only inspection of `Viper 5 - Animation Recipes.blend` found six custom nodes in
+  CFG columns 3-5 (editor columns 4-6). All 1,288 installed retail upgrade definitions
+  resolve to columns 0-2. The supported layout now rejects out-of-range exports and
+  offers a three-column Upper/Lower slot grid, separate Upgrades/Modules bands and
+  Centre (whole-column) placement. Existing saved numeric enum IDs are unchanged.
+- **Arrange All** explicitly repairs the exported tree, retaining valid positions and
+  moving overflow to other parts within its band when necessary (user-approved).
+  It is undoable, does not alter gameplay relationships and fails atomically if full.
+  Viewing a project never rearranges it; fitted-by-default nodes do not occupy slots.
+- The return spring's donor `GunViper_Upgrade_Barrel_2_2` requires both Barrel_1
+  alternatives and blocks Barrel_2_1. Empty `{bskipref}` override blocks left those
+  references vulnerable to the known inherited-array merge behavior. The first repair
+  padded unused indices with `empty`; **in-game follow-up rejected that approach**:
+  the game treated it as a blank required upgrade and nameless blueprint, preventing
+  installation. Do not use the attachment compatibility-list sentinel workaround here.
+- Blender 5.3 read-only Viper dry run passed: six nodes moved, all 26 non-default
+  upgrades collected/exported in memory, costs/relationship settings preserved, and
+  the return spring explicitly clears both donor prerequisites and its exclusion.
+  The blend's SHA-256 was unchanged; no real mod files were written. Fresh source
+  reload, Arrange All, export/import, package and in-game acceptance are still required.
+- Validation: 128 Blender 5.2.2 upgrade, CFG and registration tests passed, including
+  shortened inherited arrays, full-grid atomic failure, separate-band slot placement
+  and fitted-by-default nodes not consuming new-upgrade positions. Whitespace checks passed.
+- User confirms all upgrade positions now appear correctly. Installation repair now emits
+  standalone upgrade definitions without donor `refurl`/`refkey` inheritance. Empty lists
+  have zero entries, including item/upgrade requirements, skills and global-variable gates.
+  The catalogue captures remaining donor scalars (including sounds) and non-null global
+  restrictions; icon, repair/discount values and selected gameplay relationships are
+  preserved. This avoids inherited tails without inventing requirements. Regression
+  checks cover every supported template plus real blueprint gate retention/removal.
+  All 128 focused Blender tests pass. A read-only Blender 5.3 Viper dry run exported
+  26 standalone upgrades with no `empty` entries; ShortBarrel and the return spring
+  have zero upgrade/item/global prerequisites, and the saved blend hash is unchanged.
+  Fresh export/import/package and in-game installation acceptance remain required.
+
+### Gameplay follow-up (2026-12-07)
+
+- The user reports the E18 idle-turn left-hand lag appears fixed after exporting
+  from scratch. Treat the earlier report below as resolved by the fresh export;
+  its precise cause was not established.
+- The user reports the mesh-visibility issue appears fixed. Earlier pistol donor-slide
+  and Viper replacement-visibility reports below are historical, not current blockers.
+  This report does not establish a particular root cause or universal donor coverage.
+  Missing upgrade choices and the separate inventory image-layer reports remain open.
+- Image-layer fix awaiting in-game test: upgrades whose installed part replaces a
+  preinstalled framework Barrel/Handguard/Stock of a different family now also install a
+  generated, image-less `<Upgrade SID>_<Family>Slot` part inheriting that `PPWF_*` family.
+  It reuses the replacement's mesh/socket and hides it while the replacement is fitted.
+  The native slot swap should then remove the default's inventory/upgrade layer without
+  changing the replacement's Grip/Silencer behaviour. Viper dry run (in memory, SD Barrel
+  restored to Silencer): Short Barrel gains a Handguard slot part; SD Barrel gains Barrel
+  and Handguard slot parts. Verify inventory/upgrade images, upgrade removal restoring
+  the defaults, dropped-weapon appearance and conflicts with same-family upgrades.
+
 ### Glock / upgrade TODOs
 
-- Make sure positive and negative upgrade effects are coloured correctly.
-- Remove effects without proper names from the availability list.
-- Fix adding barrel effects: two dots appear too close together and prevent selection.
+- Fixed (awaiting in-game retest): effect colours came from the donor prototype's
+  `Positive` flag, so a -5% weight upgrade inheriting `WeightNeg20Effect` showed red.
+  Custom effects now derive `EBeneficial` from the value sign and the stat direction
+  confirmed by retail weapon effects (Automatic Benefit; manual Benefit remains under
+  Advanced). Draw/Holster help corrected: positive is faster. Aim Transition Time is
+  labelled Readiness, as in game.
+- Partly fixed: effects without proper names. Aimed Spread (`DispersionAimModifier`)
+  defaults to Display in UI off and warns if shown. Recoil/Spread/Weight read as
+  "... decrease/reduction" in game; the panel warns when a positive value is displayed.
+  Other unnamed stats still need in-game identification.
+- Fixed (awaiting in-game retest): "two dots too close together" was overlapping upgrade
+  nodes. The ZoneKit copy of e9gen7 has `Upgrade4` and `Upgrade6` both at Barrel column 1 /
+  `None`, beside `Upgrade1` at column 1 / Top. ecme9 stacks `Body_2` and `Upgrade1` at Body
+  column 1 / Top. Retail never shares a column with a `None` node. It stacks identical
+  positions only for its own seeded alternatives (Interchangeable muzzles and lasers, SPSA
+  Barrel_3). Export now rejects other overlaps per part and modification grid. New and
+  attachment installation upgrades choose a free Top/Down position instead of `None`.
+  E9.blend (2026-12-07): Upgrade1 and Upgrade6 are custom New Upgrade nodes (Laser donor),
+  both at Barrel column 1 / Top. **Move to Free Position** moves Upgrade6 to column 2 / Top.
 - Fix the RDS delta: move it halfway down the sight frame.
 
 ### UDP pistol retest: open issues
 
-- E9 Gen 7, ECM E9 and E18 Auto show a UDP slide in first person, including
+- Earlier report: E9 Gen 7, ECM E9 and E18 Auto showed a UDP slide in first person, including
   with ViperMod disabled. Their exported setups each inherit `GunUDP_HG` and
   replace six `WeaponStaticMeshParts`; the donor has ten, with its slide at
   index 7. A surviving inherited tail is a hypothesis, not a resolved runtime
@@ -217,18 +382,30 @@ remain pending.
   the private setup, using local references. A disposable ZoneKit cook reproduced
   the reference error with the old CFG and passed parser loading with the local
   chain; the test was stopped after the separate GameData checksum error.
-  A complete package and gameplay retest, including slide visibility, are still
-  required; the inherited-tail hypothesis is not proven.
+  At that point a complete package and gameplay retest were still required.
+  The later mesh-visibility report above supersedes this blocker; the inherited-tail
+  hypothesis was not proven.
 - Diode upgrades a vanilla UDP with both mods enabled. With ViperMod disabled,
   Diode can upgrade all three custom pistols, which were fully repaired. With
   both mods enabled the custom pistols cannot be upgraded. Both mods append
-  to the `Konder.Upgrades` technician profile, but the cause of the interaction
-  is unconfirmed; E18 also retains vanilla UDP upgrade SIDs. Isolate the competing
-  patches with disposable packages before changing the composer.
-- E18's left hand lags behind the weapon during idle turning even with ViperMod
-  disabled; the user reports that the vanilla UDP and the other two pistols do
-  not. The similar Viper symptom does not establish a common cause; compare the
-  E18 animation composition with the working pistols before changing socket tracks.
+  to the `Konder.Upgrades` technician profile.
+  Investigation: the installed paks match the ZoneKit sources;
+  no file paths collide; the only shared top-level keys are the 18 technicians, each
+  `{bpatch}`ed by both `NPCPrototypes/<Mod>_ArsenalTechnicianUpgrades.cfg` files with
+  `[*]` rows. No other installed mod touches NPCPrototypes. Vanilla `Hors` (refkey
+  Konder) uses `[*]` to add new SIDs, so inheritance appends. The symptom fits patch
+  `[*]` rows being numbered from `[0]` per file, with the later file (`ViperMod_`)
+  overwriting earlier rows by index.
+  Confirmed in game: with a single Arsenal mod installed, a vanilla PM could not install
+  any upgrades, because the patch had overwritten the technician's first retail rows.
+  Fixed (awaiting in-game retest): technician, distribution and attachment-compatibility
+  patches now write explicit keys from a stable CRC32 block per mod (or per weapon for
+  compatibility) in `[2000, 10000)`, above the largest retail index (`[1360]`). Retail lists
+  have gaps of up to 320, so sparse keys parse; whether the game pads gaps is unverified,
+  hence the moderate range. Both mods must be re-exported, reimported and repackaged.
+- Earlier report: E18's left hand lagged behind the weapon during idle turning even
+  with ViperMod disabled; the user reports a fresh export appears to have fixed it.
+  The similar Viper symptom does not establish a common cause.
   At the first frame of the exported idle FBXs, player wrist/weapon/IK helper
   transforms and weapon root/hand-target transforms match across all three pistols
   to the displayed precision. This is not a runtime composition or full-clip test.
@@ -575,10 +752,12 @@ Remaining acceptance:
 
 ### Stage blending timing foundation (2026-12-03)
 
-- Accepted [blending design](<../Animation Blending Brief.md>): opt-in duration-shortening
-  overlaps; four-frame automatic defaults at 30 Hz; shared settings per ordered pair of
-  stage slots; cached generated-action preview using export maths; unresolved gameplay-event
-  timing blocks export. Preserve explicit artist values and existing-project behaviour.
+- Accepted [blending design](<../Animation Blending Brief.md>): independent per-recipe timelines
+  supersede the shared-pair overlap proposal. Fit new/existing mappings proportionally to
+  donor duration, then permit explicit stage moves, resampling, held gaps and two-stage
+  crossfades. Generated preview and export share the evaluator; unresolved captured-event
+  timing blocks export only in opt-in custom event mode. Default exports reuse native
+  timing proportions. Preserve source actions and saved timing edits.
   Combined pose offsets and editable native NLA layouts are deferred.
 - Temporary stage recipes now capture authored action/slot identities, channel fingerprints,
   source frame ranges, nominal output ranges and generation FPS. Fingerprints detect source
@@ -593,21 +772,39 @@ Remaining acceptance:
   package is rejected when its bytes changed, including internal-event-only changes at
   unchanged total duration. Future importer integration needs preserved original baselines;
   action names or equal durations are not adequate provenance.
-- Legacy length-only retiming remains proportional. Current Blender joins still preserve
-  duration. The exporter does not emit stage-aware native maps and the importer does not
-  consume them yet; no overlap opt-in, inline controls or recipe-preview UI is exposed.
+- Default length-only retiming remains proportional. With custom event mode enabled,
+  saved custom timelines export complete reviewed notify/state positions captured from original mod-owned montage packages.
+  Explicit event editing currently supports single full-clip segments; native clip rates,
+  event identities and payloads are preserved. Package fingerprints and the external
+  accepted-import journal reject outside edits and avoid repeated-import drift.
 - Validation: 186 plain-Python timing/import/setup/notification tests and 134 focused Blender
   tests on each of 5.2.2 and 5.3 passed. Read-only Viper checks passed all 43 plans and verified
   fingerprints/ranges for ten stage-based outputs at 30 Hz. Saved blend, source action data
   and existing export files were unchanged; temporary actions were removed.
   The new mapping path has serialized-fixture coverage, not native editor/gameplay acceptance.
-- Next: establish verified native source-stage bindings and original timeline baselines,
-  make event data available to Blender preflight, then shared join settings, overlap evaluation
-  and cached preview; enable overlap export only after event mapping and repeated-import
-  behaviour are validated end-to-end.
+- Source-stage ranges are not native event ownership. In custom event mode, artists explicitly review captured
+  events, including contacts/sounds, for each custom recipe. Timeline edits invalidate
+  review; source-action edits are fingerprinted and require renewed confirmation.
+- One-handed/Deadeye pistol reloads remain distinct authored donor mappings rather than
+  guesses from ordinary two-handed stages. AnimBP routing and existing grip-curve timing
+  remain separate gameplay checks.
+- Timeline/event integration regressions currently pass 149 tests on each of Blender
+  5.2.2 and 5.3.0, including exact 42-frame FBX duration, source preservation, saved
+  snapshots/review fingerprints, live preview, scrubbing, registration/reload and
+  graphical-editor interaction helpers. Another 224 plain-Python setup/timing/import/notification
+  tests cover equal-duration explicit edits, repeated imports,
+  outside-edit/dirty-package rejection, dependent montage capture and rollback.
+  Automated interaction-helper coverage is not visual UI or gameplay acceptance.
+- Disposable native Viper player reload validation passed explicit unchanged-duration
+  edits with crossing notify positions, repeat imports, forced reload-failure rollback,
+  and a fresh-process reimport/readback. Native reload sorts notifies by time; verification
+  now follows stable event GUIDs and compares payload multisets instead of array order.
+  Original donors remained clean; disposable packages and their test journal were removed.
 
 ### Viper runtime regression retest (2026-12-03)
 
+- Historical report: the 2026-12-07 mesh-visibility follow-up above supersedes
+  the first-person hiding observations in this section.
 - Initial gameplay report: default attachments still remain in first person; inspect
   raises the character's head; magazine removal/insertion changes the camera while
   reload start/end are correct; aim/canted transitions distort fingers and miss the
@@ -643,7 +840,7 @@ Remaining acceptance:
 - Read-only native inspection confirms inspect already has mesh-space additive settings
   against the owned Idle and its raw head pose matches Idle. Merely repeating the previous
   additive flag repair is not a confirmed solution. Inspect, aim/canted finger composition,
-  idle look-sway hand contact and first-person default visibility remain open.
+  and idle look-sway hand contact were open at that time.
   The loaded ordinary Aim transition endpoint matches the loaded Aim sequence's sampled
   hands/index-finger joints within 0.00005 cm and 0.00013 degrees. This does not establish
   Blender parity or correct layered runtime playback, and does not close the canted report.
@@ -686,8 +883,8 @@ Inspect weapon root-lock follow-up (2026-12-03):
 - Raw AnimPose samples still expose the tracked root on already-locked working clips,
   so those samples alone do not validate runtime root locking. Re-export the regenerated
   importer, import and package, then verify inspect entry, movement, exit and interruption
-  in game. Do not mark inspect fixed until that retest. Attachment hiding, aim/canted
-  composition and idle look-sway hand contact remain open.
+  in game. Do not mark inspect fixed until that retest. Aim/canted composition and
+  Viper idle look-sway hand contact remain open.
 
 Static mesh naming collision after restoring ammunition (2026-12-03):
 
@@ -774,8 +971,7 @@ Next Viper acceptance sequence:
    and resolve material warnings before packaging again. After Package Mod finishes,
    run Prepare Release and install the verified release output, not the editor package.
    No packaging or release preparation was launched by this offline investigation.
-3. Use a fresh weapon instance in a disposable save. Test default stock/handguard/barrel
-   hiding independently for each replacement, then inspect entry, motion, exit and
+3. Use a fresh weapon instance in a disposable save. Check inspect entry, motion, exit and
    interruption. Inspect remains pending despite its corrected saved root-lock flags.
 4. Check ordinary aim and canted transitions/endpoints/fingers; then horizontal look-sway
    while idle and hand contact with the gun. Correct standalone/FBX endpoints are not
@@ -819,6 +1015,10 @@ Blender endpoint checks after idle-key cleanup (2026-12-03):
   Reload the updated add-on and re-export/reimport before testing this new repair.
 
 ### Viper upgrades and replacement visibility
+
+The earlier 3D mesh-hiding reports in this section are superseded by the user's
+2026-12-07 report that mesh visibility appears fixed. Separate upgrade availability,
+image-layer and grip-playback issues remain open.
 
 Grip and magazine UI follow-up (2026-12-04):
 
@@ -865,6 +1065,63 @@ Grip and magazine UI follow-up (2026-12-04):
 - Image/CFG suites passed 114 tests on each Blender 5.2.2 and 5.3; Export All/IK
   regressions passed 27 tests on 5.3. The 175 plain-Python setup/import/notification
   tests also passed.
+
+Viper grip reference follow-up (2026-12-09):
+
+- The user reports that checking `Is Unlocked` on the player equip's
+  `Unlock Left Hand Idle` notify fixed grip idle. The earlier failed test had
+  left that flag unchecked. The saved notify is at approximately 0.144 seconds.
+- The user adjusted and tested all four Viper reload variants with the grip.
+  Their saved player and weapon montages have distinct `left_hand_curve` timings;
+  for example the full player reload returns to zero at approximately 3.442 s
+  of 4.6 s, not at the montage end. The supplied weapon graph selects
+  `FirearmData.IdleType`, and its post-slot `jnt_l_hand` grip blend is weighted by
+  `FirearmData.WeaponLeftHandCurveValueInverse`.
+- For future automatic initialization, preserve existing curves and scale the
+  appropriate player/weapon Viper variant's timing to each new montage length.
+  These are starting points, not proof of stage correspondence; the user must
+  check and adjust them in ZoneKit. Saved editor adjustments must survive reimport.
+  The importer now initializes missing curves on recognized Viper-style full,
+  tactical, increased and increased tactical montages only when a grip pose is
+  exported. Existing curves are left untouched; other reload names are reported.
+  ZoneKit's Python key-creation API produces linear keys, not Viper's original
+  interpolation/tangents. The result requires editor adjustment and gameplay
+  verification. Existing import scripts must be regenerated.
+- Saved reference curve keys (seconds, values in parentheses), read from the
+  mod-owned montage packages without modifying them:
+
+  | Variant | Length | Player `left_hand_curve` | Weapon `left_hand_curve` |
+  | --- | ---: | --- | --- |
+  | Full | 4.6 | 0(0), 0.2(1), 3.24167(1), 3.44167(0) | 0.01667(0), 0.21667(1), 2.69167(1), 3.375(0), 4.63333(0) |
+  | Increased | 4.9 | 0(0), 0.2(1), 4.6(1), 4.8(0) | 0(0), 0.2(1), 3.15833(1), 3.475(0) |
+  | Tactical | 1.73333 | 0(0), 0.2(1), 1.54167(1), 1.74167(0) | 0(0), 0.2(1), 1.49167(1), 1.69167(0) |
+  | Increased tactical | 1.8 | 0(0), 0.2(1), 1.58333(1), 1.78333(0) | 0(0), 0.2(1), 1.575(1), 1.775(0) |
+
+  Some final keys are beyond the saved montage length. Keys alone do not describe
+  the interpolation and tangents; copying only these values is not an exact
+  reproduction. Actual gameplay with the generated curves remains unverified.
+- A disposable native regression created a curve using a mod-owned skeleton, kept
+  an edited key on repeated initialization and verified it after a package reload
+  and a fresh ZoneKit process. Both commandlets reached their Python pass markers
+  but returned exit 1 with the installed kit's separate startup errors. Test assets
+  were removed after ZoneKit exited; the Viper equip package's hash was unchanged.
+- A separate disposable native notify test saved and reloaded the correct unlocked
+  action, but the cached event name was `ToggleTwinMagazineShift`; the notify's
+  dynamic name was `UnlockLeftHandIdle`, and the event array is protected from
+  Python. Runtime effects and an accurate cached label are not verified. The
+  importer therefore does not create that notify and warns to check it manually.
+  Weapon AnimBP graph automation also remains manual.
+- A read-only graph API probe on the installed ZoneKit 5.5.4 found the AREV
+  AnimGraph and enumerated 61 animation nodes with
+  `AnimationLibrary.get_nodes_of_class`. The graph's `nodes` property was
+  protected and the root node's `pins` property was not exposed. The available
+  `BlueprintEditorLibrary` had no node-text import or pin-connection methods.
+  The packaged editor executable also did not export `FEdGraphUtilities`
+  functions. Clipboard text therefore does not by itself provide a verified
+  Python graph-editing path. A compatible native helper or another supported
+  editor API still needs investigation; do not overwrite existing Blueprints
+  with a donor graph. The probe completed, though the commandlet returned 1
+  with the existing Cloud DDC and asset-domain startup errors.
 
 Viper gameplay follow-up (2026-12-04):
 
@@ -1222,10 +1479,11 @@ Grip donor; whether that explains image composition remains unverified.
 `FrontRailViper` exists in the native MeshPrototypes catalogue; the export warning
 only says it is absent from generated CFGs, not that the game lacks the prototype.
 
-Still unresolved: remaining technician availability, 3D replacement hiding/restoration,
-world spawning and integral-suppressor
-sound/VFX/loudness. Existing registrations/hide lists and source-body geometry
-checks do not establish runtime correctness.
+At the time, technician availability, 3D replacement hiding/restoration,
+world spawning and integral-suppressor sound/VFX/loudness remained unresolved.
+Existing registrations/hide lists and source-body geometry
+checks did not establish runtime correctness. The later mesh-visibility report
+supersedes the 3D hiding issue; the other items remain separate.
 
 Next acceptance: resolve the stale patch, reload source, regenerate image layers
 (including magazines), Export All, run the fresh importer, package and Prepare
@@ -1333,6 +1591,8 @@ not a stale-flag failure established by the earlier standalone test.
    generated motion, configured fire-mode routing, authored durations and gameplay events.
    Native montage-timing write/reload and fresh-process checks passed on six disposable
    fixtures. Complete interactive and in-game acceptance before publishing it.
+   TODO: properly define recipes (inputs, stages and outputs per template), and design
+   a timeline UI for stage blending and re-ordering.
 4. **True additive upgrade-tree extension:** append donor nodes without requiring
    a full private seeded tree. Today's Edit / Extend workflow edits that seeded
    tree; it is not an append-only backend. Retain the artist-facing
@@ -1365,6 +1625,8 @@ not a stale-flag failure established by the earlier standalone test.
    need verified native Blueprint/CFG contracts and safe mod-owned writers.
    Do not present speculative PKP socket/visibility behaviour as implemented.
    PP inspect is implemented independently of these flags.
+8. **TODO: Integrate PP_Core packaging scripts** into the Arsenal export/import
+   workflow, so packaging a mod no longer needs manual PP_Core steps.
 
 ## Decisions and invariants
 

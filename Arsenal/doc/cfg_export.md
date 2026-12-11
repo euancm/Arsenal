@@ -90,8 +90,8 @@ import stops and identifies its exact path. Back up and archive that obsolete CF
 outside the mod's `Content` folder before retrying; unrelated patches are not deleted.
 
 The replacement CFG graph, namespaces, upgrades, distribution and generated importer are
-regression-tested. The prepared Viper reaches gameplay, but missing upgrade choices and
-replacement visibility remain unresolved. Test a fresh vanilla weapon instance
+regression-tested. The prepared Viper reaches gameplay; the user reports mesh visibility
+appears fixed, but missing upgrade choices remain unresolved. Test a fresh vanilla weapon instance
 in a disposable save, including edited animations, technician installation and attachment
 fitting. Existing saves with installed upgrades need separate compatibility testing.
 
@@ -137,21 +137,54 @@ fitting. Existing saves with installed upgrades need separate compatibility test
   editing without adding a node. Select a listed upgrade to edit its effects, price,
   plain-language **Requires**, **Cannot be used
   with** and **Installs** relationships. The collapsed **Upgrade Tree** section contains
-  positioning controls and a readable part/column summary.
+  a slot grid showing the selected weapon part and the upgrades occupying each position.
 - **Economy**: trader and NPC inventory settings; they are hidden on the other tabs.
 
 Custom upgrade trees enable the native technician section for each weapon part they use,
 including sections disabled by the donor (for example Viper's Handguard). The donor's
 section positions are retained. Individual node columns, branch positions, prerequisites
 and technician availability are not silently rearranged or unlocked.
+The supported retail layout has **three columns**, numbered **1 - Left**, **2 - Middle**
+and **3 - Right** in the editor (CFG indices `0`, `1`, `2`). It does not assume a fourth
+column is available. Old projects retain their saved positions, but export now rejects
+columns outside this layout rather than producing invisible upgrades.
+Each weapon part has separate **Upgrades** and **Modules** bands. Turn **Modules Band
+(hardware)** on for attachment/feature installations; leave it off for ordinary stat upgrades.
+Choose an **Upper** or **Lower** slot directly in the grid, or choose **Centre (whole column)**
+in **Row**. Centre occupies both row slots. Occupied slots show their upgrade names and
+cannot be clicked to overwrite another node. Untouched donor alternatives are accepted as
+shipped; other overlaps block export.
+
+**Arrange All** is an explicit, undoable repair for the whole exported tree, including
+attachment installation nodes. It keeps valid slots and fits overlapping/out-of-range nodes
+into visible free slots. If a part is full, overflow can move to another weapon part in the
+same band. IDs, names, effects, prices and requirements are preserved; visual connection
+lines on moved nodes are cleared for review. Fitted-by-default installation nodes do not
+consume exported slots. If the entire band is full, it reports an error without partially
+moving anything. Merely viewing the editor never rearranges a saved tree.
+**Move to Free Position** repairs an overlap within the selected part. **New Upgrade** and
+new attachment installations also choose visible free slots, using another part if necessary.
+
+Generated upgrade prototypes are standalone definitions, not references inheriting the donor's
+arrays. The donor still supplies presentation, sounds, repair/discount settings and any
+retained quest restrictions, but only your selected prerequisites, items, exclusions,
+attachments, skills, effects and connectors are written. Empty lists contain no entries:
+`empty` is not a safe null for upgrade requirements, because the game displays it as a
+blank required upgrade or a nameless blueprint and prevents installation.
+Clearing **Requires** therefore removes the donor's prerequisites without adding phantom
+ones. Turning off **Keep Base Global-variable Restrictions** writes genuinely empty
+quest/blueprint gate lists too. After updating the add-on,
+regenerate the CFG/import script, run the new importer and repackage; existing generated files
+do not repair themselves.
 For custom upgrades, **Cannot be used with** exports exclusions in both directions,
 regardless of installation order, without changing the saved selections. An upgrade
 cannot require another upgrade that excludes it.
 
-The Viper gameplay report still has missing upgrade choices, first-person replacement
-overlap and a remaining handguard silhouette. Exported registrations/hide lists alone
-do not establish that these runtime issues are fixed; see the
-[active investigation](../PLAN.md#viper-upgrades-and-replacement-visibility).
+The user reports the mesh-visibility and upgrade placement issues appear fixed. The phantom
+requirement repair above still needs a fresh in-game test; component-image layering is separate. See the
+[active investigation](../PLAN.md#viper-upgrades-and-replacement-visibility). Generated
+slot parts for cross-family replacements target the image layering and await in-game
+testing; see [Replacement behaviour](#replacement-behaviour).
 
 Only **Basic Info** starts expanded. **Advanced Editing** reveals internal IDs, exact
 behaviour donors, existing-item references, text-key overrides, tree ownership,
@@ -243,7 +276,19 @@ Technician Upgrade mode. Back/Cancel do not append parts or activate tree editin
 For existing numerical effects, editing **Value** or **Display in UI** automatically enables
 a mod-owned override; there is no extra custom-values checkbox to forget. Advanced effect
 settings retain percentages, ranges, benefit and exact prototype choices. Values keep the
-game stat's meaning: negative **Aim Transition Time** is faster, not positive "aim speed".
+game stat's meaning: negative **Readiness** (aim transition time) is faster, not positive "aim
+speed"; positive **Draw Time** and **Holster Time** are faster. The game colours custom effects
+automatically from the value and the stat's direction: lighter **Weapon Weight** is green, more
+**Recoil** is red. **Aimed Spread** has no in-game name, so it is hidden from upgrade details
+by default. The game labels **Recoil**, **Spread** and **Weapon Weight** as "Recoil decrease",
+"Spread decrease" and "Weight reduction"; turn **Display in UI** off for values that increase
+them, otherwise they read as a negative decrease. The panel warns about both cases.
+**Fire Interval (Rate of Fire)** uses the game's `FireInterval` effect. The default base is
+the AK-74 effect at -25%; a shorter interval is expected to fire faster, but other game
+reference effects use the opposite sign for an increased fire rate. Test positive and negative
+values in game before relying on either direction or a particular percentage change. Upgrade
+detail display is off and automatic benefit colour is neutral until that behaviour and
+presentation are verified; Advanced settings allow an explicit benefit and display choice.
 Non-numerical effects retain their behaviour selector.
 
 The wizard uses the existing seeded, mod-owned upgrade exporter, not a new additive tree
@@ -268,7 +313,8 @@ To reuse the M203, enable **Advanced Editing**, **Add Manually**, choose **Grena
 and in **Basic Info** enable **Reference Existing**, enter
 `EN_GLaunch_1`, and choose `SocketOffset` for an AR416-based weapon. A preview mesh is optional.
 Export writes the weapon's compatible-attachment entry and a mod-owned CFG patch appending
-the custom weapon to that item's `FittingWeaponsSIDs`. It does not duplicate or save the
+the custom weapon to that item's `FittingWeaponsSIDs` under an explicit per-weapon key (a
+patch-file `[*]` would overwrite the item's first retail entry). It does not duplicate or save the
 launcher's game assets, redefine its behaviour, or add it to traders again. The original
 fitting-weapon entries are preserved. Other mods' referenced items must be installed.
 Remove an entry to stop declaring that compatibility; re-export/import updates its CFG.
@@ -281,6 +327,18 @@ exact **Existing Attachment SID**. For the `SM_rds01_en_colimscope_1` collimator
 inventory and upgrade layers. The linked installation upgrade remains configured; verify
 its intended behaviour in game. Re-export and run the regenerated importer. Previously
 exported custom assets are not automatically deleted.
+
+To edit a referenced single-mesh attachment for this weapon without creating a new item,
+enable **Visual Setup > Override Mesh for This Weapon**. Edit its preview mesh or assign
+another separate mesh weighted to a mapped weapon bone, and retain the correct socket.
+Use **Import / Refresh Sockets** after changing the assignment. Export writes mod-owned
+mesh assets and a weapon-specific mesh prototype override, while retaining the existing
+attachment SID, behaviour, compatibility, text and standalone icon. Other weapons and the
+shared attachment asset are not changed. The inventory and upgrade layers can be rendered
+from the edited mesh. This option supports scopes, silencers, lasers, grips, muzzles,
+scope rails and flashlights; iron sights, magazines and animated underbarrel weapons are
+not supported. Test first-person and world appearance and attachment behaviour in game:
+the weapon-specific runtime mesh override has not yet been verified in game.
 
 For a custom item, disable **Reference Existing** and assign its separate, weighted mesh
 and socket. Native attachment types other than **Grip** also need **Base Attachment SID**,
@@ -371,8 +429,9 @@ removed when a later export stops using structural parts or inspect, since anoth
 mod may still require them. Native-only/legacy manifests do not change plugin descriptors.
 **Reference Existing** parts keep their owning mod's definitions and do not automatically
 declare a PP dependency just because their visual Type is Stock, Barrel or Handguard.
-Generated inheritance, dependency handling and native binding readback are checked;
-framework slot replacement and actual first-person/world visibility still need gameplay acceptance.
+Generated inheritance, dependency handling and native binding readback are checked.
+The user reports mesh visibility appears fixed; other donor and replacement configurations
+still need their own gameplay acceptance.
 
 The supplied SA58 example and mesh-swapping guide use permanent structural defaults
 and replacements, matching the framework families above. They also require hidden
@@ -440,11 +499,24 @@ hide targets: make a mod-owned custom copy first. Advanced static-part names ret
 legacy `HideStaticMeshParts` route, but must name an actual exported part.
 Same-family replacements use the native slot swap. Cross-family relationships, such as a
 **Grip** Short Barrel or **Silencer** SD Barrel hiding a **Barrel** and **Handguard**,
-remain 3D hide rules, not a multi-slot swap: their behaviours are preserved. Native hide
-lists do not remove the old part's inventory/upgrade image layer. Do not expect this route
-to solve cross-family inventory layering, or change the part to Barrel if it still needs
-grip/silencer behaviour. The latest Viper retest still shows the Short Barrel and Standard
-Barrel together in inventory and upgrade images; that image-layer issue is not yet fixed.
+keep their own behaviour and 3D hide rules. Native hide lists do not remove the old part's
+inventory/upgrade image layer, so export also adds a generated **slot part** to the
+installing upgrade for each replaced, **Preinstalled** Barrel, Handguard or Stock whose
+family the upgrade does not already fill. For example, a Silencer SD Barrel replacing
+Standard Barrel and Standard Handguard installs `<Upgrade SID>_BarrelSlot` and
+`<Upgrade SID>_HandguardSlot` alongside the silencer. Each slot part:
+
+- inherits the matching `PPWF_*` family, so installing it removes the default part and its
+  picture layer through the native slot swap; removing the upgrade restores the default;
+- has an empty `WeaponSpecificIcon`, zero cost/weight and `bPermanent = true`;
+- reuses the replacement's own mesh and socket, but hides it while the replacement is
+  installed, so it adds no visible geometry.
+
+Nothing is added to the blend; select the replaced parts as before. Slot parts are only
+generated for upgrade installations, not for parts fitted from the inventory. Two upgrades
+that fill the same family slot evict one another's slot part; use **Blocking** between
+them. This route still needs in-game confirmation of inventory/upgrade images, removal and
+dropped-weapon appearance.
 The list belongs to the part being hidden and names the installed replacements, not
 itself. For example, Standard Stock's list names Solid Stock, Folding Stock and Buttcap.
 Adding the same already-exported list again is not a verified remedy.
@@ -649,6 +721,8 @@ existing route, avoiding an extra stock roll or changes to other traders. Each w
 its own stock chance, quantity and condition. Shared-pool specializations and split rank groups retain the
 bundled reference defaults, so they do not automatically incorporate another mod's edits to those
 same pools. Other mods changing weights or routes can also change the effective share.
+Appended rows use explicit list keys from a stable per-mod block above the retail indices, not
+`[*]` (see [Technician availability](#technician-availability)).
 
 The structured catalogue is generated from installed ZoneKit CFGs by
 `zonekit_tools/build_distribution_defaults.py`. Users do not need the game data path configured
@@ -695,8 +769,9 @@ corresponding collapsed section; they are not all displayed at once:
   **Interchangeable** for checkbox lists containing upgrade nodes, not attachment/mesh IDs.
   Selected local references survive renaming and are removed when their target is deleted.
   Legacy manually typed IDs are retained, but do not gain rename tracking until selected.
-- **Cost**, **Weapon Part**, **Column**, **Position** and **Connection Lines** define the technician
-  screen layout. Connectors are comma-separated `Top`, `Down` or `None`.
+- **Cost**, **Weapon Part**, **Column**, **Row** and **Connection Lines** define the technician
+  screen layout. Connectors are comma-separated `Top`, `Down` or `None`. A Centre (`None`) node fills
+  its whole column. Two dots at the same position overlap and block export (see above).
 - **Modification** writes the game's `IsModification` flag: game templates use it for hardware
   and feature conversions (rails, lasers, canted aim), not ordinary stat upgrades. It is not a
   switch to enable custom values and does not create an attachment or an effect by itself.
@@ -755,8 +830,9 @@ corresponding collapsed section; they are not all displayed at once:
   -20% recoil, choose **Recoil** and set **Value** to `-20`.
   **Value Range** exposes separate Minimum/Maximum inputs if needed. Signed values modify the
   affected game stat, not a generic "improvement" amount: negative recoil is beneficial, whereas
-  negative damage is a penalty. Set **Benefit** to match the intended presentation; it does not
-  reverse the numerical sign. **Show Effect in Upgrade Details** controls presentation only.
+  negative damage is a penalty. **Automatic Benefit** (on by default) colours the effect as a
+  benefit or penalty from that sign; turn it off in Advanced settings to set **Benefit** manually.
+  Neither reverses the numerical sign. **Show Effect in Upgrade Details** controls presentation only.
   **Advanced: Base Effect** retains the exact game prototype selector for specialised inheritance.
   Changing that prototype resets the values to its defaults. Existing projects retain their exact
   prototypes, custom values and ranges until edited.
@@ -784,7 +860,12 @@ skill and blueprint/quest requirements remain intact.
 
 The generated ZoneKit importer combines all imported weapons into
 `Content/GameLite/GameData/NPCPrototypes/<Mod>_ArsenalTechnicianUpgrades.cfg`, with one
-append-only patch per technician. Registration settings share the existing persistent
+appending patch per technician. In a `{bpatch}` patch file the game numbers `[*]` rows from
+`[0]` per file, so they overwrite the technician's first retail rows and another mod's rows
+rather than appending. This blocked all upgrades, including vanilla ones, when two Arsenal mods
+were installed. Arsenal therefore writes explicit keys from a stable block derived from the mod
+name, between `[2000]` and about `[10000]`, above every retail index. Two mods have a small
+chance of sharing a block; renaming one mod moves its block. Registration settings share the existing persistent
 `<mod folder>/Arsenal/distribution.json` state outside Content. Keep this state with the
 mod project; do not hand-edit the combined CFG. Reimporting one weapon preserves the others.
 An empty custom tree, or switching back to **Use Base Weapon Upgrade Tree**, removes that
@@ -792,7 +873,11 @@ weapon's custom registrations on its next import.
 
 For existing mods, reload the add-on, use **Export All**, run the freshly generated importer,
 then repackage. Repeat for each weapon with custom upgrades: old exported scripts do not
-contain these registrations. No manual technician editing is required. Native-CFG extraction,
+contain these registrations. Mods imported before the explicit-key change must be re-exported,
+reimported and repackaged too. No manual technician editing is required. Native-CFG extraction,
+multi-weapon composition and importer regressions pass. The user confirmed successful custom
+upgrade installation at Viper 5 technicians on 2026-12-01. This does not verify other templates,
+every technician layout, numerical effects, mesh replacements or suppressed behaviour. Native-CFG extraction,
 multi-weapon composition and importer regressions pass. The user confirmed successful custom
 upgrade installation at Viper 5 technicians on 2026-12-01. This does not verify other templates,
 every technician layout, numerical effects, mesh replacements or suppressed behaviour.

@@ -339,6 +339,89 @@ class AnimationVariantsTests(unittest.TestCase):
         finally:
             bpy.data.actions.remove(result)
 
+    def test_explicit_stage_timeline_stretches_motion_and_holds_gaps(self):
+        insert = self.action('insert_mag', 10, motion=4)
+        stages = (self.source, insert)
+        before = [action_data(action, av.slot_for(action, self.rig)) for action in stages]
+        result, _slot = av.compose_stages(
+            self.rig, 'reload_tactical', stages, layout=[(0, 20), (24, 34)], end_frame=38)
+        try:
+            self.assertEqual(tuple(result.frame_range), (1, 39))
+            for frame, expected in ((1, 0), (11, 5), (21, 10), (23, 10),
+                                    (25, 10), (30, 12), (35, 14), (39, 14)):
+                self.assertAlmostEqual(self.location(result, frame).x, expected, places=4)
+            timeline = json.loads(result[av.TIMELINE])
+            self.assertEqual([stage['output_frames'] for stage in timeline['stages']],
+                             [[1, 21], [25, 35]])
+            self.assertEqual([action_data(action, av.slot_for(action, self.rig)) for action in stages], before)
+        finally:
+            bpy.data.actions.remove(result)
+
+    def test_gap_blends_by_default_and_outgoing_clip_can_hold_its_end_pose(self):
+        insert = self.action('insert_mag', 20, motion=4)
+        stages = (self.source, insert)
+        before = [action_data(action, av.slot_for(action, self.rig)) for action in stages]
+        signatures = []
+        for holds in (None, [True, False], [False, True]):
+            result, _slot = av.compose_stages(
+                self.rig, 'gap', stages, layout=[(2, 12), (16, 26)], end_frame=28,
+                hold_end_poses=holds)
+            try:
+                # Sources meet at 10 and 20; the gap is output frames 13 through 17.
+                for frame, expected in ((1, 0), (3, 0), (13, 10), (14, 11.5625),
+                                        (15, 15), (16, 18.4375), (17, 20), (27, 24), (29, 24)):
+                    if holds == [True, False] and 13 < frame < 17:
+                        expected = 10
+                    self.assertAlmostEqual(self.location(result, frame).x, expected, places=4)
+                signatures.append(result[av.SIGNATURE])
+            finally:
+                bpy.data.actions.remove(result)
+        self.assertNotEqual(signatures[0], signatures[1])
+        self.assertEqual([action_data(action, av.slot_for(action, self.rig)) for action in stages], before)
+
+    def test_initial_timeline_fits_the_donor_duration_proportionally(self):
+        layout = av.fit_stage_layout([10, 20], 42)
+        self.assertEqual(layout, [(0, 14), (14, 42)])
+        self.assertEqual(av.fit_stage_layout([3, 3, 3], 10),
+                         [(0, 3.25), (3.25, 6.75), (6.75, 10)])
+        for durations, end in (([], 42), ([0, 1], 42), ([1, math.nan], 42),
+                               ([1, 1], 0), ([1, 1], 42.5), ([0.001, 1000], 1)):
+            with self.subTest(durations=durations, end=end), self.assertRaises(ValueError):
+                av.fit_stage_layout(durations, end)
+
+    def test_explicit_stage_timeline_blends_full_overlaps_and_rejects_invalid_layouts(self):
+        insert = self.action('insert_mag', 10, motion=4)
+        stages = (self.source, insert)
+        result, _slot = av.compose_stages(
+            self.rig, 'reload_tactical', stages, layout=[(0, 10), (6, 16)], end_frame=16)
+        try:
+            for frame, expected in ((7, 6), (9, 9.4), (11, 11.6), (17, 14)):
+                self.assertAlmostEqual(self.location(result, frame).x, expected, places=4)
+        finally:
+            bpy.data.actions.remove(result)
+        for layout, end in (([(0, 10), (8, 17)], 16),
+                            ([(0, 10), (8.1, 16)], 16), ([(0, 10)], 16)):
+            with self.subTest(layout=layout), self.assertRaises(ValueError):
+                av.compose_stages(self.rig, 'reload_tactical', stages, layout=layout, end_frame=end)
+        for actions, layout, end, samples in (
+                (stages, [(0, 10), (4, 8)], 16, ((1, 0), (5, 4), (7, 9), (9, 14), (17, 14))),
+                ((self.source, insert, self.source), [(0, 10), (4, 14), (8, 18)], 18,
+                 ((10, 10.979423868), (11, 9.703703704), (15, 6), (19, 10)))):
+            result, _slot = av.compose_stages(self.rig, 'reload', actions, layout=layout, end_frame=end)
+            try:
+                for frame, expected in samples:
+                    self.assertAlmostEqual(self.location(result, frame).x, expected, places=4)
+            finally:
+                bpy.data.actions.remove(result)
+        path = self.rig.pose.bones['hand'].path_from_id('["IK_FK"]')
+        curve = av.curves_for(insert, self.rig)[path, 0]
+        for point in curve.keyframe_points:
+            point.co.y = 0
+        existing = set(bpy.data.actions)
+        with self.assertRaisesRegex(ValueError, 'overlapping stages change a mode'):
+            av.compose_stages(self.rig, 'reload', stages, layout=[(0, 10), (6, 16)], end_frame=16)
+        self.assertEqual(set(bpy.data.actions), existing)
+
     def test_stage_composition_accepts_sparse_transform_channels(self):
         insert = self.action('insert_mag', 10, motion=4)
         slot = av.slot_for(insert, self.rig)
@@ -566,7 +649,7 @@ class AnimationVariantsTests(unittest.TestCase):
         self.assertEqual(set(bpy.data.actions), before)
         generated, slot = av.generate(self.state, self.variant, self.rig)
         self.definition('second')
-        operator = SimpleNamespace(operation='ALL')
+        operator = SimpleNamespace(operation='ALL', recipe_name='')
         with patch.object(export, 'find_export_rig', return_value=(self.rig, None)), patch.object(
                 av, 'generate', side_effect=[(generated, slot), KeyboardInterrupt]):
             with self.assertRaises(KeyboardInterrupt):

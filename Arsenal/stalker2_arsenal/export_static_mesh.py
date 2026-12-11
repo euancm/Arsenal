@@ -89,7 +89,8 @@ def validate_names(weapon_name, category):
 def weapon_meshes(rig, scene):
     result = []
     cfg = getattr(scene, 'arsenal_cfg', None)
-    references = {obj for item in (cfg.attachments if cfg else ()) if item.use_existing
+    references = {obj for item in (cfg.attachments if cfg else ())
+                  if item.use_existing and not item.override_mesh
                   for obj in (item.mesh_object, item.front_object) if obj}
     for obj in scene.objects:
         if obj.type != 'MESH' or not obj.vertex_groups or obj in references:
@@ -189,11 +190,15 @@ def classify_meshes(rig, scene, bone_joints):
     it is split per bone. Every other bound mesh is exported whole."""
     weighted = [(obj, weighted_bones(obj, bone_joints)) for obj in weapon_meshes(rig, scene)]
     weighted = [item for item in weighted if item[1]]
-    if not weighted:
-        return None, {}, []
     weighted.sort(key=lambda item: (len(item[1]), len(item[0].data.polygons)), reverse=True)
-    main, main_bones = weighted[0]
-    return main, main_bones, weighted[1:]
+    cfg = getattr(scene, 'arsenal_cfg', None)
+    overrides = {item.mesh_object for item in (cfg.attachments if cfg else ())
+                 if item.use_existing and item.override_mesh and item.mesh_object}
+    candidates = [item for item in weighted if item[0] not in overrides]
+    if not candidates:
+        return None, {}, []
+    main, main_bones = candidates[0]
+    return main, main_bones, [item for item in weighted if item[0] != main]
 
 
 def attachment_socket_markers(scene, rig):
@@ -203,7 +208,7 @@ def attachment_socket_markers(scene, rig):
     entries = {entry.socket_name: entry.marker for entry in state.entries} if state else {}
     result = {}
     for item in cfg.attachments if cfg else ():
-        if item.use_existing:
+        if item.use_existing and not item.override_mesh:
             continue
         mounts = [(item.mesh_object, item.socket)]
         if item.kind == 'iron_sight' and item.front_object != item.mesh_object:

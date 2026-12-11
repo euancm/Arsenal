@@ -14,8 +14,9 @@ Enable Rigify before importing a weapon. Both bundled `.blend` libraries and the
 are required and included in the release zip; Git clones need `git lfs pull` before packaging the add-on.
 
 Gameplay coverage includes custom-pistol round trips, TRS-301 testing and crash-free
-startup/technician installation for the prepared Viper. Viper upgrade visibility,
-replacement hiding and component images still need work. Inspect triggering and
+startup/technician installation for the prepared Viper. The user reports mesh visibility
+and upgrade placement appear fixed; the latest upgrade installation repair and component
+images still need gameplay acceptance. Inspect triggering and
 firing interruption work; its additive-playback fix still needs positioning/blending acceptance.
 Other donors and replacement configurations need separate acceptance. See the
 [current acceptance list](../PLAN.md#active-work-and-acceptance).
@@ -37,6 +38,9 @@ not the library. Obtain the actual LFS files before installing; renaming the poi
 Use the **STALKER 2** tab in the 3D View sidebar:
 
 1. **Set Up**: choose the template weapon, your weapon name, mod name and working folder, and create the ZoneKit setup script. Run it in ZoneKit.
+   Newly generated scripts also capture supported mod-owned montage events beside the donor
+   files. Action Mapping loads them automatically as recipe timelines become available;
+   custom timings still require **Event Timing Reviewed**. See [montage event timing](exporting_animations.md#action-mapping).
 2. **Import Weapon**: one button imports the template's skeleton, meshes, attachments, textures and every matching first-person animation, builds the mapping and converts the character to a Rigify rig with the weapon and camera controls. The original armature is kept in a hidden backup for retargeting.
    New FBX imports discard Maya's unused `lockInfluenceWeights` metadata and its imported
    animation channels. Other custom properties and existing scene data are preserved.
@@ -47,11 +51,20 @@ Use the **STALKER 2** tab in the 3D View sidebar:
    and original name/description while using separate mod-owned assets. Set Up's Weapon
    Name still identifies the project and exported assets.
    See [replacing a vanilla weapon](cfg_export.md#replacing-a-vanilla-weapon).
-5. **Action Mapping** (experimental recipe workflow): assign essential poses, motions
+5. **Action Mapping** (experimental recipe workflow, enabled by **Use Action Mapping**;
+   off exports template-named actions only): assign essential poses, motions
    and magazine stages. Idle/aim/canted/scoped transitions, aimed/canted/scoped firing,
    underbarrel switches/state motions, aimed fire-mode switches, reloads and magazine
-   attach/detach are generated automatically. Sparse stages retain authored timing and
-   receive short join blends; incompatible modes block export before files are written.
+   attach/detach are generated automatically. Open **Animation Recipes** (the **Recipes**
+   N-panel tab) to assemble independent Action references on two visual tracks. Drag clips
+   or edges, overlap to blend, and scale **Length** proportionally at fixed 30 FPS.
+   Gaps blend to the next clip by default; **Hold End Pose in Gap** in recipe **...**
+   options keeps the outgoing clip's pose instead.
+   **Enable Preview** selects one recipe for normal Blender playback. Exports reuse existing
+   ZoneKit event timings by default; montage capture/review is not required.
+   Optional **Custom Event Timings (WIP)** under **...** enables captured marker editing
+   and mandatory custom-timing review for all recipes.
+   Incompatible modes block export before files are written.
    Inspect is optional by action assignment. Original actions are retained;
    module shooting/reloading stays independently authored. Supported mod-owned montage
    timelines follow the recipes' new durations; per-clip proportional events still need gameplay review.
@@ -81,6 +94,20 @@ Use the **STALKER 2** tab in the 3D View sidebar:
 
 Version 1.2.0 includes Action Mapping. The historical 1.1.0 ZIP uses the previous
 panel numbering (**5. Export**) and does not include it.
+
+**Template materials and textures**
+
+Unchanged template materials reference the original game assets; they are not recreated
+inside your mod. Texture prefixes such as `SM_`, `sm_` and `T_` do not decide ownership.
+New imports retain texture fingerprints so packed images and saved texture edits can be
+distinguished. Older blends use `materials.json` and the original texture files in the
+selected donor export folder. Keep those donor files unchanged; put custom textures elsewhere.
+Changed or replaced textures still export through mod-owned material instances.
+
+After updating the source add-on, regenerate with **Export All** and run the new importer.
+An older importer still requests its previously exported local copies. The new importer
+rebinds mesh slots to original game materials without saving or changing those game assets.
+It does not delete obsolete files or fix redirectors in an existing mod automatically.
 
 **Attachments & Upgrades** now separates **Attachments**, **Upgrades** and **Economy**.
 Use **New Attachment** for the five-step mesh/replacements/effects/images workflow; technician
@@ -160,16 +187,17 @@ resource headers, excludes caches, backups, extracted assets and developer tools
 the zip plus a SHA-256 checksum. It includes the licence and third-party notice.
 
 To distribute through GitHub, commit and push the intended changes, then push a version tag
-matching the add-on version (currently `v1.2.0`). The
+matching the add-on version (currently `v1.3.0`). The
 [release workflow](../../.github/workflows/release.yml) checks out the real LFS resources,
 runs asset-free regressions, builds the package and creates a **draft GitHub Release** with
 the zip/checksum attached. Review the release and publish it. Do not tag an older commit:
 the release is built from the tagged source, not local uncommitted changes.
 
-The checked-in 1.2.0 zip/checksum matches the packaged source and resources; the
-1.1.0 archive is retained as a historical snapshot. Neither is an input to the builder.
-Action Mapping and incremental mesh/texture export and ZoneKit import are included
-in 1.2.0. Experimental recipe and gameplay acceptance boundaries remain documented;
+The checked-in 1.3.0 zip/checksum matches the packaged source and resources; the
+1.2.0 and 1.1.0 archives are retained as historical snapshots. None is an input to the builder.
+Version 1.3.0 includes the two-track recipe editor, live preview, per-clip gap holds,
+montage-event workflows and upgrade layout/requirement repairs.
+Experimental recipe and gameplay acceptance boundaries remain documented;
 do not reuse a published version tag for changed source.
 To refresh a checked-in snapshot, build outside the checkout first, verify it, then
 copy the matching archive and checksum into `Arsenal/`. ZIPs are ignored by default;
@@ -193,7 +221,7 @@ development function; no Import New Animations operator is registered.
 Run from the repository root. Asset-free plain-Python tests:
 
 ```powershell
-python -B -m unittest Arsenal.zonekit_tools.test_build_release Arsenal.zonekit_tools.test_unreal_setup Arsenal.zonekit_tools.test_animation_import Arsenal.zonekit_tools.test_montage_timing Arsenal.zonekit_tools.test_completion_notifications Arsenal.zonekit_tools.test_weapon_distribution Arsenal.zonekit_tools.test_distribution_compose Arsenal.zonekit_tools.test_weapon_sockets Arsenal.zonekit_tools.test_world_mesh_sockets Arsenal.zonekit_tools.test_release_package Arsenal.zonekit_tools.test_grip_runtime_probe
+python -B -m unittest Arsenal.zonekit_tools.test_build_release Arsenal.zonekit_tools.test_unreal_setup Arsenal.zonekit_tools.test_animation_import Arsenal.zonekit_tools.test_montage_timing Arsenal.zonekit_tools.test_recipe_montage_import Arsenal.zonekit_tools.test_completion_notifications Arsenal.zonekit_tools.test_weapon_distribution Arsenal.zonekit_tools.test_distribution_compose Arsenal.zonekit_tools.test_weapon_sockets Arsenal.zonekit_tools.test_world_mesh_sockets Arsenal.zonekit_tools.test_release_package Arsenal.zonekit_tools.test_grip_runtime_probe
 ```
 
 The montage-timing tests use synthetic tagged fields, not bundled game assets; native

@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stalker 2 Arsenal",
     "author": "euanm.com, based on OneClickRig by Artem Poletsky",
-    "version": (1, 2, 0),
+    "version": (1, 3, 0),
     "blender": (5, 2, 2),
     "location": "View3D > Sidebar > STALKER 2",
     "description": "Create STALKER 2 weapons with Rigify, CFG editing and incremental export/import",
@@ -25,12 +25,24 @@ if "bpy" in locals():
     importlib.reload(export_static_mesh)
     importlib.reload(export_animation)
     importlib.reload(export_unreal)
+    if "recipe_events" in locals():
+        importlib.reload(recipe_events)
+    else:
+        from . import recipe_events
     if "animation_variants" in locals():
         importlib.reload(animation_variants)
         if "animation_families" in locals():
             importlib.reload(animation_families)
         else:
             from . import animation_families
+        if hasattr(variant_editor, 'recipe_timeline_ui'):
+            importlib.reload(variant_editor.recipe_timeline_ui)
+        else:
+            from . import recipe_timeline_ui
+        if hasattr(variant_editor, 'recipe_sidebar'):
+            importlib.reload(variant_editor.recipe_sidebar)
+        else:
+            from . import recipe_sidebar
         importlib.reload(variant_editor)
     else:
         from . import animation_variants, animation_families, variant_editor
@@ -84,6 +96,7 @@ else:
     from . import export_static_mesh
     from . import export_animation
     from . import export_unreal
+    from . import recipe_events
     from . import animation_variants, animation_families, variant_editor
     from . import weapon_presets
     from . import weapon_upgrades

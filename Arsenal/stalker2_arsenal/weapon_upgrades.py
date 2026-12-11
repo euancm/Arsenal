@@ -3,6 +3,7 @@ import json
 import math
 import os
 import re
+from types import SimpleNamespace
 
 from .weapon_presets import PRESETS
 
@@ -14,9 +15,9 @@ EFFECT_ITEMS = tuple((sid, f'{value["Type"].split("::")[-1]}: {sid}',
                      for sid, value in DEFAULTS['effects'].items())
 NON_NUMERIC = {'FlagEffect', 'ChangeCaliber', 'ChangeAmmoTypes', 'ChangeFireTypes', 'ChangeWeaponPattern'}
 EFFECT_HELP = {
-    'DispersionAimModifier': ('Aimed Spread', 'Changes bullet spread while aiming down sights; negative tightens the group.'),
+    'DispersionAimModifier': ('Aimed Spread', 'Changes bullet spread while aiming down sights; negative tightens the group. The game has no name for it, so it is hidden from upgrade details.'),
     'AimingMovementSpeed': ('Aiming Movement Speed', 'Changes movement speed while aiming; positive means faster movement.'),
-    'AimingTime': ('Aim Transition Time', 'Changes the time needed to aim down sights; negative means faster aiming.'),
+    'AimingTime': ('Readiness', 'Changes the time needed to aim down sights; negative means faster aiming.'),
     'MaxDurability': ('Maximum Durability', 'Changes maximum item durability; positive increases its durability pool.'),
     'ArmorPiercing': ('Armour Penetration', 'Changes the ability to penetrate armour; positive increases penetration.'),
     'BulletDropLength': ('Bullet Drop Distance', 'Changes the distance before bullet drop takes effect; positive extends that distance.'),
@@ -30,20 +31,37 @@ EFFECT_HELP = {
     'BaseDamage': ('Damage', 'Changes base bullet damage; positive increases damage.'),
     'DispersionPerIterationRadiusExtension': ('Spread Growth Per Shot', 'Changes how much bullet spread grows with each shot; negative reduces growth.'),
     'DispersionMaxRadiusExtension': ('Maximum Spread Growth', 'Changes the maximum extra spread reached during sustained fire; negative lowers the cap.'),
-    'Dispersion': ('Spread', 'Changes bullet dispersion; negative tightens the group.'),
+    'Dispersion': ('Spread', 'Changes bullet dispersion; negative tightens the group. Shown in game as "Spread decrease": turn Display in UI off for positive values.'),
     'DispersionOffsetAimModifier': ('Canted Aim Spread', 'Changes bullet spread in canted aim; negative tightens the group.'),
     'DurabilityDamagePerShot': ('Wear Per Shot', 'Changes durability damage caused by each shot; negative reduces wear.'),
+    'FireInterval': ('Fire Interval (Rate of Fire)', 'Changes the interval between shots. A shorter interval is expected to fire faster, but game reference effects disagree on the sign; test both directions in game.'),
     'IdleSwayYModifier': ('Vertical Sway', 'Changes vertical weapon sway while idle; negative reduces sway.'),
     'EffectiveFireDistance': ('Effective Range', 'Changes effective firing distance; positive extends range.'),
-    'HideEquipmentTime': ('Holster Time', 'Changes the time needed to put the weapon away; negative means faster holstering.'),
+    'HideEquipmentTime': ('Holster Time', 'Changes holstering speed; positive means faster holstering.'),
     'HoldBreathDrain': ('Hold Breath Stamina Drain', 'Changes stamina consumption while holding breath; negative reduces consumption.'),
     'IdleSwayXModifier': ('Horizontal Sway', 'Changes horizontal weapon sway while idle; negative reduces sway.'),
     'BulletSpeedSlowdown': ('Bullet Slowdown', 'Changes projectile speed loss; negative reduces slowdown, retaining speed for longer.'),
-    'Recoil': ('Recoil', 'Changes weapon kick when firing; negative reduces recoil and positive increases it.'),
+    'Recoil': ('Recoil', 'Changes weapon kick when firing; negative reduces recoil. Shown in game as "Recoil decrease": turn Display in UI off for positive values.'),
     'RecoilRadiusNormalizationInterval': ('Recoil Recovery Interval', 'Changes the interval for recoil to settle; negative means faster recovery.'),
-    'ShowEquipmentTime': ('Draw Time', 'Changes the time needed to draw the weapon; negative means faster drawing.'),
-    'WeaponItemWeight': ('Weapon Weight', 'Changes the weight of the weapon item; negative makes it lighter.'),
+    'ShowEquipmentTime': ('Draw Time', 'Changes drawing speed; positive means faster drawing.'),
+    'WeaponItemWeight': ('Weapon Weight', 'Changes the weight of the weapon item; negative makes it lighter. Shown in game as "Weight reduction": turn Display in UI off for positive values.'),
 }
+# Sign of a beneficial value for each numerical stat, matching retail weapon upgrade effects.
+EFFECT_DIRECTION = {
+    'AimingMovementSpeed': 1, 'ArmorPiercing': 1, 'BaseDamage': 1, 'BulletDropLength': 1, 'CoverPiercing': 1,
+    'EffectiveFireDistance': 1, 'HideEquipmentTime': 1, 'MaxDurability': 1, 'MinBulletDistanceDamage': 1,
+    'ShowEquipmentTime': 1,
+    'AimingTime': -1, 'BulletSpeedSlowdown': -1, 'Dispersion': -1, 'DispersionAimModifier': -1,
+    'DispersionMaxRadiusExtension': -1, 'DispersionOffsetAimModifier': -1,
+    'DispersionPerIterationRadiusExtension': -1, 'DurabilityDamagePerShot': -1, 'HoldBreathDrain': -1,
+    'IdleSwayXModifier': -1, 'IdleSwayYModifier': -1, 'Recoil': -1, 'RecoilRadiusNormalizationInterval': -1,
+    'WeaponItemWeight': -1,
+}
+# The game labels these stats as reductions, so increases read as a negative reduction.
+REDUCTION_LABELS = {'Recoil': 'Recoil decrease', 'Dispersion': 'Spread decrease', 'WeaponItemWeight': 'Weight reduction'}
+# Stats without an in-game upgrade-detail name.
+UNNAMED_EFFECTS = {'DispersionAimModifier'}
+UNVERIFIED_DISPLAY_EFFECTS = {'FireInterval'}
 EFFECT_TYPES = sorted({row['Type'].split('::')[-1] for row in DEFAULTS['effects'].values()})
 EFFECT_TYPE_ITEMS = tuple((kind, *EFFECT_HELP[kind], index) for index, kind in enumerate(EFFECT_TYPES))
 BEHAVIOUR_ITEMS = {
@@ -51,6 +69,16 @@ BEHAVIOUR_ITEMS = {
                 if DEFAULTS['effects'][entry[0]]['Type'].split('::')[-1] == kind)
     for kind in NON_NUMERIC
 }
+LAYOUT_PARTS = ('Barrel', 'Body', 'PistolGrip', 'Stock', 'Handguard')
+LAYOUT_COLUMNS = 3
+
+
+def get_layout_column(item):
+    return item.horizontal if 0 <= item.horizontal < LAYOUT_COLUMNS else -1
+
+
+def set_layout_column(item, value):
+    item.horizontal = value
 
 
 def effect_type(item):
@@ -67,7 +95,9 @@ def set_effect_type(item, value):
     weapon_effects = {sid for rows in DEFAULTS['templates'].values()
                       for row in rows for sid in row['EffectPrototypeSIDs']}
     candidates = [sid for sid, row in DEFAULTS['effects'].items() if row['Type'].split('::')[-1] == kind]
-    item.prototype = min(candidates, key=lambda sid: (sid not in weapon_effects, DEFAULTS['effects'][sid]['enum_id']))
+    preferred = 'GunAK74_FireInterval' if kind == 'FireInterval' else None
+    item.prototype = min(candidates, key=lambda sid: (sid != preferred if preferred else False,
+                                                       sid not in weapon_effects, DEFAULTS['effects'][sid]['enum_id']))
     item.custom = kind not in NON_NUMERIC
 
 
@@ -114,6 +144,35 @@ def effect_changed(item, context):
     item.value_max = float(defaults['ValueMax'].rstrip('%f'))
     item.beneficial = defaults['Positive'].split('::')[-1]
     item['use_range'] = item.value_min != item.value_max
+    # Assigned directly so retail seeded effects are not marked custom.
+    item['show_effect'] = effect_type(item) not in UNNAMED_EFFECTS | UNVERIFIED_DISPLAY_EFFECTS
+
+
+def effect_benefit(item):
+    """EBeneficial value used for the upgrade-detail colour."""
+    kind = effect_type(item)
+    if item.auto_benefit and kind == 'FireInterval':
+        return 'None'
+    direction = EFFECT_DIRECTION.get(kind)
+    if not item.auto_benefit or direction is None:
+        return item.beneficial
+    value = item.value_min + item.value_max
+    if not value:
+        return 'None'
+    return 'Positive' if (value > 0) == (direction > 0) else 'Negative'
+
+
+def effect_display_warning(item):
+    kind = effect_type(item)
+    if not item.show_effect or kind in NON_NUMERIC:
+        return ''
+    if kind in UNNAMED_EFFECTS:
+        return 'The game has no name for this stat; turn Display in UI off'
+    if kind in UNVERIFIED_DISPLAY_EFFECTS:
+        return 'Fire rate effect presentation has not been verified in game'
+    if kind in REDUCTION_LABELS and item.value_min + item.value_max > 0:
+        return f'Shown in game as "{REDUCTION_LABELS[kind]}" with a negative value; consider turning Display in UI off'
+    return ''
 
 
 def tree_changed(cfg, context):
@@ -156,6 +215,111 @@ def prototype(item):
             if row['sid'] == item.template_sid:
                 return row
     raise RuntimeError(f'Upgrade "{item.name}" has an unknown template: {item.template_sid}.')
+
+
+def layout_position(item):
+    return item.target_part, bool(item.modification), item.horizontal, item.vertical
+
+
+def _seeded_retail_position(cfg, item):
+    for row in DEFAULTS['templates'].get(getattr(cfg, 'upgrade_template', ''), ()):
+        if row['sid'] == item.template_sid and row['sid'].split('_Upgrade_', 1)[1] == item.name:
+            return layout_position(item) == (
+                row['UpgradeTargetPart'].split('::')[-1], row['IsModification'] == 'true',
+                int(row['HorizontalPosition']), row['VerticalPosition'].split('::')[-1])
+    return False
+
+
+def layout_conflicts(cfg, items):
+    """Return upgrade pairs whose technician-screen nodes are drawn on top of each other.
+
+    Modifications and ordinary upgrades use separate grids. A None node occupies its whole
+    column; Top and Down must be unique. Retail trees stack a few mutually exclusive
+    alternatives, so untouched seeded donor positions are accepted as shipped.
+    """
+    columns = {}
+    for item in items:
+        columns.setdefault(layout_position(item)[:3], []).append(item)
+    conflicts = []
+    for nodes in columns.values():
+        for index, item in enumerate(nodes):
+            for other in nodes[index + 1:]:
+                if ('None' in (item.vertical, other.vertical) or item.vertical == other.vertical) \
+                        and not (_seeded_retail_position(cfg, item) and _seeded_retail_position(cfg, other)):
+                    conflicts.append((item, other))
+    return conflicts
+
+
+def free_position(items, target_part, modification, start=0):
+    used = {}
+    for item in items:
+        if item.target_part == target_part and bool(item.modification) == bool(modification):
+            used.setdefault(item.horizontal, set()).add(item.vertical)
+    columns = list(range(LAYOUT_COLUMNS))
+    start = min(max(0, start), LAYOUT_COLUMNS - 1)
+    for column in columns[start:] + columns[:start]:
+        taken = used.get(column, set())
+        if 'None' not in taken:
+            for vertical in ('Top', 'Down'):
+                if vertical not in taken:
+                    return column, vertical
+    raise RuntimeError(f'{target_part} {"modules" if modification else "upgrades"} has no free '
+                       'positions in Columns 1-3. Use Arrange All or choose another weapon part.')
+
+
+def free_layout_position(items, target_part, modification):
+    items = list(items)
+    for part in (target_part, *(part for part in LAYOUT_PARTS if part != target_part)):
+        occupied = [item for item in items if item.target_part == part
+                    and bool(item.modification) == bool(modification)]
+        if any(not any(item.horizontal == column and item.vertical in (vertical, 'None')
+                       for item in occupied)
+               for column in range(LAYOUT_COLUMNS) for vertical in ('Top', 'Down')):
+            column, vertical = free_position(items, part, modification)
+            return part, column, vertical
+    raise RuntimeError(f'All technician {"module" if modification else "upgrade"} positions are full. '
+                       'Remove an upgrade before adding or arranging more.')
+
+
+def arrange_layout(cfg, items):
+    """Keep valid positions, then fit overflow across parts; fail before changing settings."""
+    items = list(items)
+    placed, pending = [], []
+    for item in items:
+        if 0 <= item.horizontal < LAYOUT_COLUMNS and not layout_conflicts(cfg, [*placed, item]):
+            placed.append(item)
+        else:
+            pending.append(item)
+    changes = []
+    for item in pending:
+        part, column, vertical = free_layout_position(placed, item.target_part, item.modification)
+        changes.append((item, part, column, vertical))
+        placed.append(SimpleNamespace(target_part=part, horizontal=column, vertical=vertical,
+                                      modification=item.modification))
+    for item, part, column, vertical in changes:
+        item.target_part, item.horizontal, item.vertical = part, column, vertical
+        item.connection_lines = ''
+    return len(changes)
+
+
+def validate_layout(cfg, items):
+    items = list(items)
+    for item in items:
+        if not 0 <= item.horizontal < LAYOUT_COLUMNS:
+            raise RuntimeError(f'Upgrade "{item.name}" uses unsupported Column {item.horizontal + 1}. '
+                               'The supported technician layout uses Columns 1-3. '
+                               'Choose a visible position in Upgrade Tree or use Arrange All.')
+    conflicts = layout_conflicts(cfg, items)
+    if not conflicts:
+        return
+    item, other = conflicts[0]
+    grid = 'modification' if other.modification else 'upgrade'
+    raise RuntimeError(
+        f'Upgrades "{item.name}" and "{other.name}" overlap on the technician screen: both use '
+        f'{other.target_part} {grid} Column {other.horizontal + 1}, Position {other.vertical}'
+        f'{" (None fills the whole column)" if "None" in (item.vertical, other.vertical) else ""}. '
+        'Overlapping upgrade dots cannot be selected. Choose a free slot in Upgrade Tree '
+        'or use Arrange All.')
 
 
 def split_ids(value, label):
@@ -270,8 +434,15 @@ def collect(info):
 
     for name in graph:
         visit(name, set())
+    validate_layout(cfg, [row['settings'] for row in result])
     weapon_references.hide_rules(info, result)
+    for row in result:
+        row['companions'] = weapon_references.slot_companions(info, row)
     return result
+
+
+def slot_companions(info):
+    return [companion for row in collect(info) for companion in row['companions']]
 
 
 def upgrade_sids(info):
@@ -323,15 +494,20 @@ def files(info):
     upgrades, effects = Writer(), Writer()
 
     def array(writer, name, values):
-        writer.begin(name, '{bskipref}')
+        writer.begin(name)
         for index, value in enumerate(values):
             writer.line(f'[{index}] = {value}')
         writer.end()
 
     for row in rows:
         item, sid, base, values = row['settings'], row['sid'], row['base'], row['values']
-        upgrades.begin(sid, f'{{refurl=@BaseGame/UpgradePrototypes.cfg;refkey={item.template_sid}}}')
+        # Standalone definitions avoid both inherited tails and real "empty" requirement entries.
+        upgrades.begin(sid)
         upgrades.line(f'SID = {sid}')
+        for field in ('Icon', 'DiscountCoefficient', 'RepairCostModifier'):
+            upgrades.line(f'{field} = {base[field]}')
+        for field, value in base['inherited_properties'].items():
+            upgrades.line(f'{field} = {value}')
         for field, suffix in (('Text', 'name'), ('Hint', 'description')):
             has_text = any(getattr(text, suffix).strip() for text in item.texts)
             upgrades.line(f'{field} = sid_upgrades_{sid}_{suffix}' if has_text else f'{field} = {base[field]}')
@@ -361,11 +537,19 @@ def files(info):
         for attr, field in (('attachments', 'AttachPrototypeSIDs'),
                             ('required_items', 'RequiredItemPrototypeSIDs'), ('skills', 'Skills')):
             refs = values[attr]
+            if attr == 'attachments':
+                refs = refs + [companion['sid'] for companion in row['companions']]
             array(upgrades, field, refs)
         array(upgrades, 'ConnectionLines', [f'EConnectionLineState::{value}' for value in values['connection_lines']])
-        if not item.keep_restrictions:
-            array(upgrades, 'RequiredGlobalVariables', [])
-            array(upgrades, 'BlockingGlobalVariables', [])
+        for field in ('RequiredGlobalVariables', 'BlockingGlobalVariables'):
+            upgrades.begin(field)
+            restrictions = base[field] if item.keep_restrictions else ()
+            for index, restriction in enumerate(restrictions):
+                upgrades.begin(f'[{index}]')
+                for key, value in restriction.items():
+                    upgrades.line(f'{key} = {value}')
+                upgrades.end()
+            upgrades.end()
         refs = []
         for index, effect in enumerate(item.effects):
             effect_sid = f'{sid}_Effect{index + 1}' if effect.custom else effect.prototype
@@ -376,7 +560,7 @@ def files(info):
                 suffix = '%' if effect.percent else ''
                 effects.line(f'ValueMin = {number(effect.value_min)}{suffix}')
                 effects.line(f'ValueMax = {number(effect.value_max)}{suffix}')
-                effects.line(f'Positive = EBeneficial::{effect.beneficial}')
+                effects.line(f'Positive = EBeneficial::{effect_benefit(effect)}')
                 effects.line(f'ShowUpgradeEffect = {str(effect.show_effect).lower()}')
                 effects.line(f'ShowUpgradeEffectValue = {str(effect.show_effect).lower()}')
                 effects.end()

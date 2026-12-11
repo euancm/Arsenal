@@ -7,6 +7,9 @@ Run it once from the editor's Python console:
 Options (after the path): --overwrite forces re-import, bypassing content checks.
 Run with a normal Python (outside Unreal) to print the plan without importing anything.
 """
+import base64
+import binascii
+from collections import Counter
 import hashlib
 import json
 import math
@@ -44,6 +47,45 @@ def game_folder(root, relative_file):
 
 def asset_name(relative_file):
     return os.path.splitext(os.path.basename(relative_file))[0]
+
+
+def unreal_safe_name(name):
+    return re.sub(r'[^A-Za-z0-9_-]', '_', name)
+
+
+GRIP_RELOAD_REFERENCE = {
+    'player': {
+        'reload': (4.6, (0, 0.2, 3.2416667, 3.4416667), (0, 1, 1, 0)),
+        'reload_increased': (4.9, (0, 0.2, 4.6, 4.8), (0, 1, 1, 0)),
+        'reload_tactical': (1.7333333, (0, 0.2, 1.5416667, 1.7416667), (0, 1, 1, 0)),
+        'reload_increased_tactical': (1.8, (0, 0.2, 1.5833333, 1.7833333), (0, 1, 1, 0)),
+    },
+    'weapon': {
+        'reload': (4.6, (0.0166667, 0.2166667, 2.6916667, 3.375, 4.6333333), (0, 1, 1, 0, 0)),
+        'reload_increased': (4.9, (0, 0.2, 3.1583333, 3.475), (0, 1, 1, 0)),
+        'reload_tactical': (1.7333333, (0, 0.2, 1.4916667, 1.6916667), (0, 1, 1, 0)),
+        'reload_increased_tactical': (1.8, (0, 0.2, 1.575, 1.775), (0, 1, 1, 0)),
+    },
+}
+
+
+def grip_montage_role(package, weapon):
+    """Only recognize unambiguous Viper-style first-person montage names."""
+    path = package.lower()
+    name = path.rsplit('/', 1)[-1]
+    weapon = weapon.lower()
+    if '/animations/player/animsequences/' in path:
+        prefix, side = f'mg_fp_{weapon}_', 'player'
+    elif '/animations/weapons/' in path:
+        prefix, side = f'mg_{weapon}_fp_', 'weapon'
+    else:
+        return None
+    if not name.startswith(prefix):
+        return None
+    role = name[len(prefix):]
+    if role in GRIP_RELOAD_REFERENCE[side] or (side == 'player' and role == 'equip'):
+        return side, role
+    return None
 
 
 def validate_inspect(manifest):
@@ -125,6 +167,45 @@ def validate_retimed_sequences(manifest):
         if path not in exported:
             raise RuntimeError(f'Retimed sequence is not in this animation export: {path}')
     return set(paths)
+
+
+def validate_recipe_montages(manifest):
+    entries = manifest.get('recipe_montages', {})
+    if not isinstance(entries, dict):
+        raise RuntimeError('Invalid recipe montage event edits.')
+    sequences = validate_retimed_sequences(manifest)
+    mount = manifest.get('game_root')
+    for package, entry in entries.items():
+        socket_mod_path(package, mount)
+        if not isinstance(entry, dict) or set(entry) != {
+                'source_data', 'source_package_digest', 'sequence', 'length', 'events'}:
+            raise RuntimeError(f'Invalid recipe montage event edit: {package}')
+        socket_mod_path(entry['sequence'], mount)
+        if entry['sequence'] not in sequences:
+            raise RuntimeError(f'Recipe montage sequence is absent from this export: {package}')
+        if (isinstance(entry['length'], bool) or not isinstance(entry['length'], (int, float))
+                or not math.isfinite(entry['length']) or entry['length'] <= 0):
+            raise RuntimeError(f'Invalid recipe montage sequence length: {package}')
+        if not isinstance(entry['source_data'], str) or not isinstance(entry['source_package_digest'], str):
+            raise RuntimeError(f'Invalid recipe montage source data: {package}')
+        try:
+            original = base64.b64decode(entry['source_data'], validate=True)
+        except (ValueError, binascii.Error) as error:
+            raise RuntimeError(f'Invalid recipe montage source encoding: {package}') from error
+        if hashlib.sha256(original).hexdigest() != entry['source_package_digest']:
+            raise RuntimeError(f'Recipe montage source fingerprint differs: {package}')
+        if not isinstance(entry['events'], list):
+            raise RuntimeError(f'Invalid recipe montage notify positions: {package}')
+        for event in entry['events']:
+            if not isinstance(event, dict) or set(event) != {'start', 'end'}:
+                raise RuntimeError(f'Invalid recipe montage notify position: {package}')
+            for value in (event['start'], event['end']):
+                if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))
+                                          or not math.isfinite(value) or value < 0):
+                    raise RuntimeError(f'Invalid recipe montage notify time: {package}')
+            if event['start'] is None or event['end'] is not None and event['end'] <= event['start']:
+                raise RuntimeError(f'Invalid recipe montage notify state: {package}')
+    return entries
 
 
 def socket_mod_path(path, root):
@@ -256,18 +337,34 @@ def build_plan(manifest, base_dir):
     def files(rels):
         return [(os.path.join(base_dir, rel), game_folder(root, rel), asset_name(rel)) for rel in rels]
 
-    textures = [
-        (path, folder, name, texture['kind'])
-        for (path, folder, name), texture in zip(
-            files([texture['file'] for texture in manifest['textures']]), manifest['textures'])
-    ]
+    textures = []
+    texture_names = {}
+    destinations = {}
+    for texture in manifest['textures']:
+        path, folder, stem = files([texture['file']])[0]
+        name = unreal_safe_name(stem)
+        destination = f'{folder}/{name}'.casefold()
+        previous = destinations.get(destination)
+        if previous is not None and previous != texture['file']:
+            raise RuntimeError(f'Texture files {previous} and {texture["file"]} map to the same '
+                               f'Unreal asset {folder}/{name}; rename one image and export again.')
+        destinations[destination] = texture['file']
+        textures.append((path, folder, name, texture['kind']))
+        texture_names.setdefault(stem, f'{folder}/{name}')
     materials = []
+    material_names = {}
     for material in manifest['materials']:
+        name = material['name']
+        key = norm(unreal_safe_name(name))
+        previous = material_names.get(key)
+        if previous is not None and previous != name:
+            raise RuntimeError(f'Materials {previous!r} and {name!r} map to the same Unreal asset or '
+                               'mesh slot; rename one material in Blender and export again.')
+        material_names[key] = name
         entries = {}
         for kind, stem in material['textures'].items():
-            match = next((t for t in textures if t[2] == stem), None)
-            entries[kind] = f'{match[1]}/{stem}' if match else None
-        materials.append((material['name'], entries))
+            entries[kind] = texture_names.get(stem)
+        materials.append((name, entries))
     return {
         'ui_images': files([entry['file'] for entry in manifest.get('ui_images', [])]),
         'reticles': [(*(files([entry['file']])[0] if entry.get('file') else (None, None, None)), entry)
@@ -748,6 +845,7 @@ class Importer:
         self.plan = build_plan(manifest, base_dir)
         validate_inspect(manifest)
         validate_retimed_sequences(manifest)
+        validate_recipe_montages(manifest)
         self.overwrite = overwrite
         self.library = unreal.EditorAssetLibrary
         self.tools = unreal.AssetToolsHelpers.get_asset_tools()
@@ -974,6 +1072,14 @@ class Importer:
                 raise RuntimeError(f'Could not save UI texture: {path}')
 
     def import_materials(self):
+        for name in self.manifest.get('game_materials', []):
+            material = self.find_game_material(norm(name), game_only=True)
+            if material is None:
+                raise RuntimeError(f'Could not load original game material "{name}". '
+                                   'Check the donor material name and ZoneKit asset registry.')
+            self.managed[norm(name)] = material
+        if not self.plan['materials']:
+            return
         folder = self.manifest['material_folder']
         parent = self.library.load_asset(self.manifest['parent_material'])
         phys = self.library.load_asset(self.manifest['phys_material']) if self.manifest.get('phys_material') else None
@@ -983,14 +1089,20 @@ class Importer:
             return
         editing = unreal.MaterialEditingLibrary
         for name, textures in self.plan['materials']:
-            path = f'{folder}/{name}'
+            target_name = unreal_safe_name(name)
+            path = f'{folder}/{target_name}'
             existed = self.library.does_asset_exist(path)
             if existed and not (self.overwrite or self.manifest.get('replace_existing_assets', False)):
-                self.managed[norm(name)] = self.library.load_asset(path)
+                instance = self.library.load_asset(path)
+                if instance is None:
+                    raise RuntimeError(f'Could not create or load material: {path}')
+                self.managed[norm(name)] = instance
                 self.count('skipped (exists)')
                 continue
             instance = self.library.load_asset(path) if existed else self.tools.create_asset(
-                name, folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+                target_name, folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+            if instance is None:
+                raise RuntimeError(f'Could not create or load material: {path}')
             editing.set_material_instance_parent(instance, parent)
             for kind, texture_path in textures.items():
                 texture = self.library.load_asset(texture_path) if texture_path else None
@@ -1011,20 +1123,23 @@ class Importer:
             self.managed[norm(name)] = instance
             self.count('imported')
 
-    def find_game_material(self, key):
+    def find_game_material(self, key, *, game_only=False):
         if self.game_materials is None:
             self.game_materials = {}
             try:
                 registry = unreal.AssetRegistryHelpers.get_asset_registry()
-                path = unreal.TopLevelAssetPath('/Script/Engine', 'MaterialInstanceConstant')
-                for data in registry.get_assets_by_class(path, False):
-                    name = norm(data.get_editor_property('asset_name'))
-                    package = str(data.get_editor_property('package_name'))
-                    if name not in self.game_materials or package.startswith('/Game/'):
-                        self.game_materials[name] = package
+                for kind in ('MaterialInstanceConstant', 'Material'):
+                    path = unreal.TopLevelAssetPath('/Script/Engine', kind)
+                    for data in registry.get_assets_by_class(path, False):
+                        name = norm(data.get_editor_property('asset_name'))
+                        package = str(data.get_editor_property('package_name'))
+                        if name not in self.game_materials or package.startswith('/Game/'):
+                            self.game_materials[name] = package
             except Exception as error:
                 warn(f'Could not search the asset registry for existing materials ({error}).')
         package = self.game_materials.get(key)
+        if game_only and package and not package.startswith('/Game/'):
+            return None
         return self.library.load_asset(package) if package else None
 
     def import_reticles(self):
@@ -1688,12 +1803,13 @@ class Importer:
             log(f'  unchanged overlay {asset.get_name()}: restored {original_reference.get_path_name()}')
             self.count('additive references restored')
 
-    def mod_assets(self):
+    def mod_assets(self, *, entire_mount=False):
         """Animation assets of the mod: {kind: {lower package: package}}, kind is sequence/montage/collection."""
         mount = self.manifest['game_root'].rstrip('/')
         registry = unreal.AssetRegistryHelpers.get_asset_registry()
         found = {'sequence': {}, 'montage': {}, 'collection': {}}
-        for data in registry.get_assets_by_path(f'{mount}/_STALKER2/Animations', recursive=True):
+        path = mount if entire_mount else f'{mount}/_STALKER2/Animations'
+        for data in registry.get_assets_by_path(path, recursive=True):
             class_path = getattr(data, 'asset_class_path', None)
             class_name = str(class_path.asset_name if class_path else data.get_editor_property('asset_class'))
             package = str(data.get_editor_property('package_name'))
@@ -1757,11 +1873,20 @@ class Importer:
         # Loading a shorter sequence can clamp in-memory montage events. Read the original timeline before saving.
         with open(path, 'rb') as handle:
             original = handle.read()
+        edits = validate_recipe_montages(self.manifest).get(package)
         header = patcher.Package(original)
         if not any(path in paths for path, _names in header.referenced_packages()):
+            if edits is not None:
+                raise RuntimeError(f'Captured recipe montage no longer references an exported sequence: {package}')
             return False
-        timing = patcher.MontageTiming(original)
+        source = original
+        if edits is not None:
+            source = base64.b64decode(edits['source_data'], validate=True)
+            self.check_recipe_montage_source(package, original, edits, setup)
+        timing = patcher.MontageTiming(source)
         references = timing.reference_paths()
+        if edits is not None and references != [edits['sequence']]:
+            raise RuntimeError(f'Recipe event editing requires its captured single-clip montage: {package}')
         lengths = list(timing.lengths)
         for index, sequence_path in enumerate(references):
             if sequence_path not in paths:
@@ -1770,12 +1895,17 @@ class Importer:
             if not isinstance(sequence, unreal.AnimSequence):
                 raise RuntimeError(f'Generated animation is not a sequence: {sequence_path}')
             lengths[index] = sequence.get_play_length()
-        if all(math.isclose(old, new, rel_tol=0, abs_tol=0.0001) for old, new in zip(timing.lengths, lengths)):
+        if edits is not None and not math.isclose(lengths[0], edits['length'], rel_tol=0, abs_tol=0.0001):
+            raise RuntimeError(f'Recipe montage event timing differs from the imported sequence length: {package}')
+        if edits is None and all(math.isclose(old, new, rel_tol=0, abs_tol=0.0001)
+                                 for old, new in zip(timing.lengths, lengths)):
             return False
         reference = montage.get_first_anim_reference()
         if reference is None or self.package_of(reference) != references[0]:
             raise RuntimeError(f'Native and serialized montage sequence references differ: {package}')
-        data = timing.retime(lengths)
+        data = (timing.retime(lengths, event_positions=edits['events'],
+                              source_package_digest=edits['source_package_digest'])
+                if edits is not None else timing.retime(lengths))
         length = sum(duration / rate for duration, rate in zip(lengths, timing.rates))
         slots = [str(name) for name in unreal.AnimationLibrary.get_montage_slot_names(montage)]
         events = unreal.AnimationLibrary.get_animation_notify_events(montage)
@@ -1808,8 +1938,8 @@ class Importer:
                     or [str(name) for name in unreal.AnimationLibrary.get_montage_slot_names(result)] != slots):
                 raise RuntimeError('retimed length, sequence or slots did not read back')
             actual = [notify_signature(event) for event in unreal.AnimationLibrary.get_animation_notify_events(result)]
-            if actual != signatures:
-                raise RuntimeError('retiming changed notify payloads')
+            if Counter(actual) != Counter(signatures):
+                raise RuntimeError(f'retiming changed notify payloads: {signatures!r} -> {actual!r}')
             if not self.library.save_loaded_asset(result, False):
                 raise RuntimeError('could not save the retimed montage')
             with open(path, 'rb') as handle:
@@ -1819,9 +1949,16 @@ class Importer:
             if saved.reference_paths() != references:
                 raise RuntimeError('native save changed montage sequence references')
             expected = patcher.MontageTiming(data)
+            def identities(timing):
+                return Counter((event['guid'], event['name'], event['track'])
+                               for event in timing.timeline_snapshot()['events'])
+
+            if identities(saved) != identities(expected):
+                raise RuntimeError('native save changed notify identities')
             if len(saved.times) != len(expected.times) or any(
                     not math.isclose(actual, wanted, rel_tol=0, abs_tol=0.0001)
-                    for actual, wanted in zip(saved.time_values(), expected.time_values())):
+                    for actual, wanted in zip(saved.time_values(canonical_events=True),
+                                               expected.time_values(canonical_events=True))):
                 raise RuntimeError('native save changed retimed event/section positions')
         except Exception as error:
             try:
@@ -1844,8 +1981,87 @@ class Importer:
             if os.path.exists(temporary):
                 os.remove(temporary)
         self.count('generated-motion montages retimed')
-        log(f'  {montage.get_name()}: authored timeline {length:g}s; native event/section clip proportions retained')
+        if edits is not None:
+            self.record_recipe_montage_source(package, setup)
+        log(f'  {montage.get_name()}: authored timeline {length:g}s; ' +
+            ('explicit recipe notify positions applied' if edits is not None
+             else 'native event/section clip proportions retained'))
         return True
+
+    def recipe_montage_state(self, setup):
+        root = self.manifest['game_root']
+        content = os.path.dirname(setup.mod_file(root + '/ArsenalTimingState', root.strip('/')))
+        path = os.path.join(os.path.dirname(content), 'Arsenal', 'recipe_timing.json')
+        if not os.path.exists(path):
+            return path, {}
+        with open(path, encoding='utf-8') as handle:
+            state = json.load(handle)
+        if not isinstance(state, dict):
+            raise RuntimeError('Invalid recipe montage repeat-import state; do not overwrite edited montages.')
+        return path, state
+
+    def preflight_recipe_montages(self):
+        entries = validate_recipe_montages(self.manifest)
+        if not entries:
+            return
+        setup = self.setup_module()
+        patcher = setup.load_patcher()
+        dirty = {str(package.get_name()) for package in
+                 unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages()}
+        for package, entry in entries.items():
+            if package in dirty:
+                raise RuntimeError(f'{package}: save pending ZoneKit edits and reload its events before importing.')
+            source = base64.b64decode(entry['source_data'], validate=True)
+            timing = patcher.MontageTiming(source)
+            if timing.reference_paths() != [entry['sequence']]:
+                raise RuntimeError(f'Captured recipe montage references differ: {package}')
+            timing.retime([entry['length']], event_positions=entry['events'],
+                          source_package_digest=entry['source_package_digest'])
+            path = setup.mod_file(package, self.manifest['game_root'].strip('/'))
+            with open(path, 'rb') as handle:
+                self.check_recipe_montage_source(package, handle.read(), entry, setup)
+        edited_sequences = {entry['sequence'] for entry in entries.values()}
+        for package in self.mod_assets(entire_mount=True)['montage'].values():
+            path = setup.mod_file(socket_mod_path(package, self.manifest['game_root']),
+                                  self.manifest['game_root'].strip('/'))
+            with open(path, 'rb') as handle:
+                header = patcher.Package(handle.read())
+            if package not in entries and any(sequence in edited_sequences
+                                               for sequence, _names in header.referenced_packages()):
+                raise RuntimeError(f'{package}: this montage also uses a custom-timed sequence. '
+                                   'Load and review its events in the recipe timeline before importing.')
+
+    def check_recipe_montage_source(self, package, current, entry, setup):
+        digest = hashlib.sha256(current).hexdigest()
+        if digest == entry['source_package_digest']:
+            return
+        _path, state = self.recipe_montage_state(setup)
+        previous = state.get(package)
+        if (not isinstance(previous, dict) or previous.get('source') != entry['source_package_digest']
+                or previous.get('saved') != digest):
+            raise RuntimeError(f'{package}: montage changed outside this recipe import. '
+                               'Save your ZoneKit edits and reload its events in Blender before exporting again.')
+
+    def record_recipe_montage_source(self, package, setup=None):
+        entry = validate_recipe_montages(self.manifest).get(package)
+        if entry is None:
+            return
+        setup = setup or self.setup_module()
+        path, state = self.recipe_montage_state(setup)
+        asset = setup.mod_file(package, self.manifest['game_root'].strip('/'))
+        with open(asset, 'rb') as handle:
+            saved = hashlib.sha256(handle.read()).hexdigest()
+        state[package] = {'source': entry['source_package_digest'], 'saved': saved}
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        temporary = path + '.' + uuid.uuid4().hex + '.tmp'
+        try:
+            with open(temporary, 'x', encoding='utf-8') as handle:
+                json.dump(state, handle, indent=2, sort_keys=True)
+                handle.write('\n')
+            os.replace(temporary, path)
+        finally:
+            if os.path.exists(temporary):
+                os.remove(temporary)
 
     def repoint_montage(self, montage, assets, report):
         try:
@@ -2420,6 +2636,47 @@ class Importer:
                 return False
         return True
 
+    def initialize_grip_reload_curve(self, montage, side, role):
+        package = socket_mod_path(self.package_of(montage), self.manifest['game_root'])
+        animation = unreal.AnimationLibrary
+        curve = 'left_hand_curve'
+        curve_type = unreal.RawCurveTrackTypes.RCT_FLOAT
+
+        def names():
+            return {str(name).casefold() for name in animation.get_animation_curve_names(montage, curve_type)}
+
+        if curve in names():
+            return False
+        length = montage.get_play_length()
+        if not math.isfinite(length) or length <= 0:
+            raise RuntimeError(f'Cannot initialize a grip reload curve on an empty montage: {package}')
+        reference_length, reference_times, values = GRIP_RELOAD_REFERENCE[side][role]
+        times = [time * length / reference_length for time in reference_times]
+        try:
+            animation.add_curve(montage, curve, curve_type)
+            if curve not in names():
+                raise RuntimeError('curve was not created')
+            animation.add_float_curve_keys(montage, curve, times, list(values))
+            actual_times, actual_values = animation.get_float_keys(montage, curve)
+            if (len(actual_times) != len(times) or len(actual_values) != len(values)
+                    or any(not math.isclose(a, b, rel_tol=0, abs_tol=0.0001)
+                           for a, b in zip(list(actual_times) + list(actual_values), times + list(values)))):
+                raise RuntimeError('curve keys did not read back')
+            if not self.library.save_loaded_asset(montage, False):
+                raise RuntimeError('could not save the curve')
+        except Exception as error:
+            try:
+                if curve in names():
+                    animation.remove_curve(montage, curve, False)
+                if curve in names():
+                    raise RuntimeError('could not restore the original montage')
+            except Exception as restore_error:
+                raise RuntimeError(f'{package}: failed to restore grip curve after {error}: {restore_error}') from error
+            raise RuntimeError(f'{package}: could not initialize grip reload curve: {error}') from error
+        self.count('grip reload curves initialized')
+        log(f'  {package}: initialized {curve}; adjust its linear keys in ZoneKit for this reload')
+        return True
+
     def update_montages(self):
         """After the animations are imported, point the weapon's montages and anim collection at them."""
         weapon = self.manifest['weapon'].lower()
@@ -2429,13 +2686,23 @@ class Importer:
         def ours(package):
             return '/' + weapon + '/' in package.lower() or f'/{weapon}_' in package.lower() or f'_{weapon}_' in package.lower()
 
+        grip = validate_grip_pose(self.manifest) is not None
+        grip_roles = set()
+        unchecked_grip_montages = []
         updated = 0
         collections_seen = 0
+        recipe_montages = validate_recipe_montages(self.manifest)
+        assets['montage'].update({package.lower(): package for package in recipe_montages})
+        checked_recipes = set()
         for package in sorted(assets['montage'].values()):
-            if not ours(package):
+            if not ours(package) and package not in recipe_montages:
                 continue
             montage = self.library.load_asset(package)
             if montage is None:
+                if package in recipe_montages:
+                    raise RuntimeError(f'Cannot load recipe montage: {package}')
+                if grip and grip_montage_role(package, weapon):
+                    raise RuntimeError(f'Cannot load grip-related montage: {package}')
                 continue
             changed = self.retime_recipe_montage(montage)
             if changed:
@@ -2443,8 +2710,24 @@ class Importer:
                 if montage is None:
                     raise RuntimeError(f'Cannot reload retimed montage: {package}')
             changed = self.repoint_montage(montage, assets, report) or changed
+            role = grip_montage_role(package, weapon) if grip else None
+            if role:
+                if self.package_of(montage).casefold() != package.casefold():
+                    raise RuntimeError(f'Grip montage resolves to a different asset: {package}')
+                grip_roles.add(role)
+                side, kind = role
+                if kind != 'equip':
+                    changed = self.initialize_grip_reload_curve(montage, side, kind) or changed
+            elif grip and 'reload' in package.rsplit('/', 1)[-1].lower():
+                unchecked_grip_montages.append(package)
             if self.sync_attachment_notifies(montage, report) or changed:
                 updated += 1
+            self.record_recipe_montage_source(package)
+            if package in recipe_montages:
+                checked_recipes.add(package)
+        if set(recipe_montages) - checked_recipes:
+            raise RuntimeError('Recipe montage assets were not found: ' +
+                               ', '.join(sorted(set(recipe_montages) - checked_recipes)))
         for package in sorted(assets['collection'].values()):
             if not ours(package):
                 continue
@@ -2475,6 +2758,19 @@ class Importer:
             warn('Some montage notify/section timings could not be rescaled; check montages whose length changed.')
         if report.get('skeleton_skipped'):
             warn('Could not change the skeleton of some montages; set it by hand if they report a mismatch.')
+        if grip and ('player', 'equip') not in grip_roles:
+            warn('No recognizable player equip montage was found for grip unlock; check the notify manually.')
+        elif grip:
+            warn('Check the player equip montage has an Unlock Left Hand Idle notify with Is Unlocked checked; '
+                 'Arsenal does not create that notify automatically.')
+        if grip:
+            for side in ('player', 'weapon'):
+                if not any(found_side == side and role != 'equip' for found_side, role in grip_roles):
+                    warn(f'No recognizable {side} reload montages were found for grip curves; check them manually.')
+        if unchecked_grip_montages:
+            warn('These reload montages have no verified Viper timing mapping; check their grip curves manually:')
+            for package in unchecked_grip_montages:
+                warn('  ' + package)
         self.counts['montages/collections updated'] = updated
         self.create_inspect_montages()
 
@@ -3038,6 +3334,7 @@ class Importer:
         validate_world_mesh_sockets(self.manifest)
         validate_grip_pose(self.manifest)
         validate_weapon_grip_pose(self.manifest)
+        self.preflight_recipe_montages()
         players, weapons = self.manifest['player_skeleton'], self.manifest['weapon_skeleton']
         steps = [
             ('Checking framework dependencies', self.configure_required_plugins),

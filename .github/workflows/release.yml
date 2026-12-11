@@ -25,6 +25,7 @@ jobs:
           Arsenal.zonekit_tools.test_unreal_setup
           Arsenal.zonekit_tools.test_animation_import
           Arsenal.zonekit_tools.test_montage_timing
+          Arsenal.zonekit_tools.test_recipe_montage_import
           Arsenal.zonekit_tools.test_completion_notifications
           Arsenal.zonekit_tools.test_weapon_distribution
           Arsenal.zonekit_tools.test_distribution_compose
@@ -40,4 +41,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/arsenal-release/*.zip "$RUNNER_TEMP"/arsenal-release/*.sha256 \
             --verify-tag --draft --title "STALKER 2 Arsenal $GITHUB_REF_NAME" --generate-notes \
-            --notes "Install the stalker2_arsenal zip in Blender, not the Source code archives. Gameplay coverage varies by donor and feature; see Arsenal/PLAN.md for current acceptance, including open Viper upgrade visibility and inspect gameplay checks."
+            --notes "Install the stalker2_arsenal zip in Blender, not the Source code archives. Version 1.3.0 adds the two-track Animation Recipes editor, live preview, default gap blending with per-clip holds, montage-event workflows and upgrade layout/requirement repairs. Reload Arsenal, Export All, run the fresh importer and repackage existing mods. Gameplay coverage varies by donor and feature; see Arsenal/PLAN.md for remaining upgrade-installation, component-image and inspect acceptance."

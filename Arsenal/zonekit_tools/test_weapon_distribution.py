@@ -503,7 +503,8 @@ class CatalogueBuilderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'catalogue.json'
             build(Path(r'X:\STALKER2ZoneKit\Stalker2\Content\GameLite\GameData'), path)
-            self.assertEqual(path.read_bytes(), (ROOT / 'resources' / 'distribution_defaults.json').read_bytes())
+            self.assertEqual(path.read_text(encoding='utf-8'),
+                             (ROOT / 'resources' / 'distribution_defaults.json').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

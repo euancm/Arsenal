@@ -25,6 +25,7 @@ jobs:
           Arsenal.zonekit_tools.test_unreal_setup
           Arsenal.zonekit_tools.test_animation_import
           Arsenal.zonekit_tools.test_montage_timing
+          Arsenal.zonekit_tools.test_recipe_montage_import
           Arsenal.zonekit_tools.test_completion_notifications
           Arsenal.zonekit_tools.test_weapon_distribution
           Arsenal.zonekit_tools.test_distribution_compose

@@ -1,14 +1,296 @@
 """Animation family editor and disposable generation previews."""
 
 import json
+import hashlib
 import math
+import time
 import uuid
+from dataclasses import replace
+from types import SimpleNamespace
 
 import bpy
 
 from . import animation_variants as variants
 from . import animation_families as families
 from . import export_animation as export
+from . import recipe_timeline_ui
+from . import recipe_sidebar
+from . import animation_cache
+
+
+_recipe_previews = {}
+
+
+def _recipe_preview_key(data, digest):
+    stages = [(stage['key'], stage.get('action', ''), stage.get('override', False),
+               float(stage['start']), float(stage['end']), stage.get('hold_end_pose', False))
+              for stage in sorted(data['stages'], key=lambda stage: stage['start'])]
+    return json.dumps([data['end'], data['fps'], stages, digest], sort_keys=True)
+
+
+def _recipe_source_fingerprint(scene, timeline):
+    keys = families.recipe_source_keys(scene, timeline)
+    sources = []
+    for key in keys:
+        slot = scene.arsenal_families.slots.get(key)
+        action = slot.action if slot else None
+        sources.append([key, [animation_cache.action_data(action, part) for part in action.slots]
+                        if action else None])
+    for index, stage in enumerate(timeline.stages):
+        if getattr(stage, 'use_action', False):
+            action = stage.action
+            sources.append([f'clip:{index}', action.name if action else None,
+                            [animation_cache.action_data(action, part) for part in action.slots] if action else None])
+    return hashlib.sha256(json.dumps(sources, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def _build_recipe_preview(scene, rig, recipe_name, data=None):
+    settings = scene.stalker2_animation_importer
+    pairs, *_unused = export.importer._scan_library(
+        bpy.path.abspath(settings.animation_root), settings.weapon_name.strip())
+    recipes, _consumed = families.stage_recipes(
+        scene, [pair for pair in pairs if pair[0] == recipe_name], set())
+    recipe = next((item for item in recipes if item.name == recipe_name), None)
+    if recipe is None or recipe.timeline is None:
+        raise ValueError('Recipe inputs are missing; refresh the action mapping.')
+    if data is not None:
+        ordered = sorted(data['stages'], key=lambda stage: stage['start'])
+        stages = [SimpleNamespace(slot_key=stage['key'], start=stage['start'], end=stage['end'],
+                                  use_action=stage.get('override', False),
+                                  hold_end_pose=stage.get('hold_end_pose', False),
+                                  action=bpy.data.actions.get(stage.get('action', '')))
+                  for stage in ordered]
+        timeline = SimpleNamespace(stages=stages, fps=data['fps'], end_frame=data['end'],
+                                   customized=getattr(recipe.timeline, 'customized', False))
+        sources = tuple(families.stage_action(scene, stage) for stage in stages)
+        if isinstance(recipe, families.PlannedPose):
+            sources += recipe.sources[-2:]
+        recipe = replace(recipe, timeline=timeline, sources=sources,
+                         **({'stage_count': len(stages)} if isinstance(recipe, families.PlannedPose) else {}))
+    rate = recipe.timeline.fps
+    if rate <= 0:
+        raise ValueError('Recipe frame rate must be positive.')
+    saved_rate = scene.render.fps, scene.render.fps_base
+    try:
+        scene.render.fps = max(1, round(rate))
+        scene.render.fps_base = scene.render.fps / rate
+        with variants.resolved_plans(scene, rig, [(recipe, None, [])], exporting=False) as resolved:
+            source, source_slot, _outputs = resolved[0]
+            action = source.copy()
+            slot = action.slots[list(source.slots).index(source_slot)]
+    finally:
+        scene.render.fps, scene.render.fps_base = saved_rate
+    action.name = '__ArsenalPreview_' + recipe_name
+    return action, slot
+
+
+class _LiveRecipePreview:
+    def __init__(self, scene, rig, name, previous=None):
+        self.scene, self.rig, self.name, self.previous = scene, rig, name, previous
+        rig.animation_data_create()
+        animation = rig.animation_data
+        self.original_action, self.original_slot = animation.action, animation.action_slot
+        self.original_nla = animation.use_nla
+        self.original_range = scene.frame_start, scene.frame_end
+        self.original_rate = scene.render.fps, scene.render.fps_base
+        self.original_frame = scene.frame_current, scene.frame_subframe
+        self.original_channels = [(bone.name, prop, tuple(getattr(bone, prop))) for bone in rig.pose.bones
+                                  for prop, _rest in export.POSE_CHANNEL_RESTS]
+        self.original_properties = [(bone.name, key, value) for bone in rig.pose.bones for key, value in bone.items()
+                                    if isinstance(value, (int, float, bool, str))]
+        self.action = None
+        self.data = None
+        self.status = 'Preview pending'
+        self.key = None
+        self.failed_key = None
+        self.due = 0.0
+        self._timer = self._tick
+        self.closed = False
+
+    def request(self, data=None):
+        self.data = data
+        self.due = time.monotonic() + 0.25
+        self.failed_key = None
+        self.status = 'Preview pending'
+        if not bpy.app.timers.is_registered(self._timer):
+            bpy.app.timers.register(self._timer, first_interval=0.25)
+
+    def pause(self):
+        if bpy.app.timers.is_registered(self._timer):
+            bpy.app.timers.unregister(self._timer)
+
+    def _remove_action(self):
+        action, self.action = self.action, None
+        try:
+            if action and action.users == 0:
+                bpy.data.actions.remove(action)
+        except ReferenceError:
+            pass
+
+    def _invalidate(self, message):
+        if self.rig.animation_data.action == self.action:
+            self.rig.animation_data.action = None
+        elif self.action is None and self.previous and self.rig.animation_data.action == self.previous.action:
+            self.rig.animation_data.action = None
+        self._remove_action()
+        self.key = None
+        for name, prop, value in self.original_channels:
+            bone = self.rig.pose.bones.get(name)
+            if bone:
+                setattr(bone, prop, value)
+        self.rig.update_tag()
+        self.status = message
+
+    def _tick(self):
+        if self.closed:
+            return None
+        previous_status = self.status
+        try:
+            timeline = self.scene.arsenal_families.timelines.get(self.name)
+            if timeline is None:
+                self._invalidate('Preview unavailable: recipe was removed.')
+                return 0.5
+            data = self.data if self.data is not None else recipe_timeline_ui.snapshot(timeline)
+            problem = recipe_timeline_ui.validate(data)
+            if problem:
+                self.key = None
+                self._invalidate('Preview unavailable: ' + problem)
+                return 0.5
+            digest = _recipe_source_fingerprint(self.scene, timeline)
+            key = _recipe_preview_key(data, digest)
+            if time.monotonic() < self.due:
+                return max(0.05, self.due - time.monotonic())
+            if key == self.failed_key:
+                return 0.5
+            if key != self.key:
+                current = self.scene.frame_current, self.scene.frame_subframe
+                try:
+                    action, slot = _build_recipe_preview(self.scene, self.rig, self.name, data)
+                finally:
+                    self.scene.frame_set(current[0], subframe=current[1])
+                self.rig.animation_data.action = action
+                self.rig.animation_data.action_slot = slot
+                self._remove_action()
+                self.action = action
+                self.rig.animation_data.use_nla = False
+                self.scene.render.fps = max(1, round(data['fps']))
+                self.scene.render.fps_base = self.scene.render.fps / data['fps']
+                self.scene.frame_start, self.scene.frame_end = 1, data['end'] + 1
+                export.rest_unkeyed_channels(self.rig, action, slot)
+                self.scene.frame_set(current[0], subframe=current[1])
+                self.key, self.failed_key = key, None
+            self.status = 'Live preview'
+        except ReferenceError:
+            self.closed = True
+            for key, session in list(_recipe_previews.items()):
+                if session is self:
+                    del _recipe_previews[key]
+            return None
+        except (ValueError, RuntimeError, OSError, KeyError, TypeError) as error:
+            self.failed_key = locals().get('key')
+            self._invalidate('Preview unavailable: ' + str(error))
+        finally:
+            if self.status != previous_status:
+                for window in bpy.context.window_manager.windows:
+                    for area in window.screen.areas:
+                        if area.type == 'VIEW_3D':
+                            area.tag_redraw()
+        return 0.5
+
+    def close(self, *, restore=True):
+        self.closed = True
+        self.pause()
+        try:
+            if restore:
+                animation = self.rig.animation_data
+                animation.action = self.original_action
+                if self.original_action and self.original_slot:
+                    animation.action_slot = self.original_slot
+                animation.use_nla = self.original_nla
+                self.scene.frame_start, self.scene.frame_end = self.original_range
+                self.scene.render.fps, self.scene.render.fps_base = self.original_rate
+                self.scene.frame_set(self.original_frame[0], subframe=self.original_frame[1])
+                for name, prop, value in self.original_channels:
+                    bone = self.rig.pose.bones.get(name)
+                    if bone:
+                        setattr(bone, prop, value)
+                for name, key, value in self.original_properties:
+                    bone = self.rig.pose.bones.get(name)
+                    if bone:
+                        bone[key] = value
+                self.rig.update_tag()
+        except (ReferenceError, AttributeError, RuntimeError):
+            pass
+        self._remove_action()
+
+
+def begin_recipe_live_preview(scene, recipe_name, data):
+    previous = _recipe_previews.get(scene.as_pointer())
+    rig, _backup = export.find_export_rig(bpy.context)
+    if rig is None:
+        raise ValueError('Select the generated weapon rig for live preview.')
+    if previous and previous.rig != rig:
+        raise ValueError('Clear the previous rig preview before previewing a different rig.')
+    if previous:
+        previous.pause()
+    session = _LiveRecipePreview(scene, rig, recipe_name, previous)
+    _recipe_previews[scene.as_pointer()] = session
+    session.request(data)
+    return session
+
+
+def finish_recipe_live_preview(session, *, commit):
+    if session is None:
+        return
+    try:
+        key = session.scene.as_pointer()
+    except ReferenceError:
+        session.close()
+        return
+    previous = session.previous
+    if not commit:
+        session.close()
+        if previous:
+            _recipe_previews[key] = previous
+            previous.request(previous.data)
+        else:
+            _recipe_previews.pop(key, None)
+        return
+    if previous:
+        if session.action is None and session.rig.animation_data.action == previous.action:
+            session.action, previous.action = previous.action, None
+        for attr in ('original_action', 'original_slot', 'original_nla', 'original_range', 'original_rate',
+                     'original_frame', 'original_channels', 'original_properties'):
+            setattr(session, attr, getattr(previous, attr))
+        previous.close(restore=False)
+        session.previous = None
+    session.request()
+
+
+def recipe_timing_changed(scene, recipe_name):
+    """Debounce refresh of an already active preview after RNA timing edits."""
+    session = _recipe_previews.get(scene.as_pointer())
+    if session and session.name == recipe_name:
+        session.request()
+
+
+def clear_recipe_live_preview(scene):
+    session = _recipe_previews.pop(scene.as_pointer(), None)
+    while session:
+        previous = session.previous
+        session.close()
+        session = previous
+
+
+def recipe_preview_status(scene, recipe_name):
+    session = _recipe_previews.get(scene.as_pointer())
+    return session.status if session and session.name == recipe_name else ''
+
+
+@bpy.app.handlers.persistent
+def _clear_live_previews_on_save(_unused):
+    for session in list(_recipe_previews.values()):
+        clear_recipe_live_preview(session.scene)
 
 
 def selected(state):
@@ -178,23 +460,52 @@ class ARSENAL_OT_VariantPreview(bpy.types.Operator):
     operation: bpy.props.EnumProperty(items=(
         ('SINGLE', 'Regenerate Single Variant', ''), ('ALL', 'Generate & Preview All', ''),
         ('CLEAR', 'Clear Previews', '')))
+    recipe_name: bpy.props.StringProperty()
 
     def execute(self, context):
         scene, state = context.scene, context.scene.arsenal_variants
+        clear_recipe_live_preview(scene)
         if self.operation == 'CLEAR':
             variants.clear_previews(scene)
             return {'FINISHED'}
         rig, _backup = export.find_export_rig(context)
-        choices = list(state.variants) if self.operation == 'ALL' else [selected(state)]
+        if self.recipe_name:
+            choices = [self.recipe_name]
+        else:
+            choices = list(state.variants) if self.operation == 'ALL' else [selected(state)]
         if rig is None or not choices or any(item is None for item in choices):
             self.report({'ERROR'}, 'Select the rig and a variant definition.')
             return {'CANCELLED'}
         generated = []
         try:
             for item in choices:
-                action, slot = variants.generate(state, item, rig)
-                action.name = '__ArsenalPreview_' + item.name
-                generated.append((item.uid, action, slot))
+                if self.recipe_name:
+                    settings = scene.stalker2_animation_importer
+                    pairs, *_unused = export.importer._scan_library(
+                        bpy.path.abspath(settings.animation_root), settings.weapon_name.strip())
+                    recipes, _consumed = families.stage_recipes(scene, pairs, set())
+                    recipe = next((recipe for recipe in recipes if recipe.name == self.recipe_name), None)
+                    if recipe is None:
+                        raise ValueError('Recipe inputs are missing or no longer mapped.')
+                    timeline = recipe.timeline
+                    if timeline is None:
+                        raise ValueError('Refresh Mapping to initialize the recipe timeline.')
+                    saved_rate = scene.render.fps, scene.render.fps_base
+                    try:
+                        scene.render.fps = round(timeline.fps)
+                        scene.render.fps_base = scene.render.fps / timeline.fps
+                        with variants.resolved_plans(scene, rig, [(recipe, None, [])], exporting=False) as resolved:
+                            source, source_slot, _outputs = resolved[0]
+                            action = source.copy()
+                            slot = action.slots[list(source.slots).index(source_slot)]
+                    finally:
+                        scene.render.fps, scene.render.fps_base = saved_rate
+                    name, uid = recipe.name, 'recipe:' + recipe.name
+                else:
+                    action, slot = variants.generate(state, item, rig)
+                    name, uid = item.name, item.uid
+                action.name = '__ArsenalPreview_' + name
+                generated.append((uid, action, slot))
         except (ValueError, RuntimeError) as error:
             self.report({'ERROR'}, str(error))
             return {'CANCELLED'}
@@ -209,6 +520,7 @@ class ARSENAL_OT_VariantPreview(bpy.types.Operator):
                                if state.previous_action and rig.animation_data.action_slot else 0)
         state.previous_state = json.dumps({
             'nla': rig.animation_data.use_nla, 'range': [scene.frame_start, scene.frame_end],
+            'fps': [scene.render.fps, scene.render.fps_base],
             'frame': [scene.frame_current, scene.frame_subframe],
             'channels': [(bone.name, prop, tuple(getattr(bone, prop))) for bone in rig.pose.bones
                          for prop, _rest in export.POSE_CHANNEL_RESTS],
@@ -219,12 +531,24 @@ class ARSENAL_OT_VariantPreview(bpy.types.Operator):
             preview = state.previews.add()
             preview.uid, preview.action = uid, action
         rig.animation_data.action, rig.animation_data.action_slot = generated[0][1:]
+        if self.recipe_name:
+            scene.render.fps = round(timeline.fps)
+            scene.render.fps_base = scene.render.fps / timeline.fps
         rig.animation_data.use_nla = False
         scene.frame_start = math.floor(generated[0][1].frame_range[0])
         scene.frame_end = math.ceil(generated[0][1].frame_range[1])
         export.rest_unkeyed_channels(rig, generated[0][1], generated[0][2])
         scene.frame_set(scene.frame_start)
         context.view_layer.update()
+        if self.recipe_name:
+            live = begin_recipe_live_preview(scene, self.recipe_name, None)
+            live.action = generated[0][1]
+            try:
+                data = recipe_timeline_ui.snapshot(timeline)
+                digest = _recipe_source_fingerprint(scene, timeline)
+                live.key = _recipe_preview_key(data, digest)
+            except (ValueError, KeyError, TypeError):
+                pass
         self.report({'INFO'}, f'{len(generated)} temporary previews; first assigned. '
                     'Do not edit previews. Clear or save to restore the authored action.')
         return {'FINISHED'}
@@ -328,6 +652,10 @@ class ARSENAL_OT_RefreshFamilies(bpy.types.Operator):
     bl_description = 'Re-scan donor animations and configured attachments, preserving manually assigned actions'
     bl_options = {'REGISTER', 'UNDO'}
 
+    @classmethod
+    def poll(cls, context):
+        return context.scene.arsenal_families.enabled
+
     def execute(self, context):
         rig, _backup = export.find_export_rig(context)
         if rig is None:
@@ -391,11 +719,18 @@ class ARSENAL_PT_AnimationFamilies(bpy.types.Panel):
 
     def draw(self, context):
         layout, state = self.layout, context.scene.arsenal_families
+        layout.prop(state, 'enabled')
+        if not state.enabled:
+            col = layout.column(align=True)
+            col.label(text='Exporting template animations only.', icon='INFO')
+            col.label(text='Rig actions must use the original animation names.')
+            return
         rig, _backup = export.find_export_rig(context)
         families.request_refresh(context.scene, rig)
         if not state.initialized:
             layout.label(text='Refresh after retargeting to match actions.')
         layout.operator('anim.arsenal_refresh_families', text='Refresh Mapping', icon='FILE_REFRESH')
+        layout.operator('anim.arsenal_open_recipes', text='Animation Recipes', icon='NLA')
         layout.label(text='Derived outputs are generated automatically.', icon='INFO')
         for name in families.FAMILIES:
             slots = [slot for slot in state.slots if slot.active and slot.family == name]
@@ -427,6 +762,125 @@ class ARSENAL_PT_AnimationFamilies(bpy.types.Panel):
             layout.label(text='Check generated motion and events in game.', icon='INFO')
 
 
+class ARSENAL_OT_ReorderRecipe(bpy.types.Operator):
+    bl_idname = 'anim.arsenal_reorder_recipe'
+    bl_label = 'Reorder Recipe Stage'
+    bl_description = 'Swap stage actions while retaining their timeline ranges'
+    bl_options = {'REGISTER', 'UNDO'}
+    recipe_name: bpy.props.StringProperty()
+    index: bpy.props.IntProperty()
+    direction: bpy.props.IntProperty()
+
+    def execute(self, context):
+        timeline = context.scene.arsenal_families.timelines.get(self.recipe_name)
+        other = self.index + self.direction
+        if (timeline is None or self.direction not in (-1, 1)
+                or not 0 <= self.index < len(timeline.stages) or not 0 <= other < len(timeline.stages)):
+            self.report({'ERROR'}, 'Recipe stage is no longer available.')
+            return {'CANCELLED'}
+        left, right = timeline.stages[self.index], timeline.stages[other]
+        left.slot_key, right.slot_key = right.slot_key, left.slot_key
+        left.action, right.action = right.action, left.action
+        left.use_action, right.use_action = right.use_action, left.use_action
+        for montage in timeline.montages:
+            montage.reviewed = False
+        recipe_timing_changed(context.scene, self.recipe_name)
+        return {'FINISHED'}
+
+
+class ARSENAL_OT_EditRecipeEvent(bpy.types.Operator):
+    bl_idname = 'anim.arsenal_edit_recipe_event'
+    bl_label = 'Edit Event Frames'
+    bl_description = 'Edit this captured montage event timing in elapsed recipe frames'
+    bl_options = {'REGISTER', 'UNDO'}
+    recipe_name: bpy.props.StringProperty()
+    montage_name: bpy.props.StringProperty()
+    index: bpy.props.IntProperty()
+    start: bpy.props.FloatProperty(name='Start', min=0, step=25)
+    end: bpy.props.FloatProperty(name='End', min=0, step=25)
+    is_state: bpy.props.BoolProperty(options={'HIDDEN'})
+
+    def _find(self, context):
+        timeline = context.scene.arsenal_families.timelines.get(self.recipe_name)
+        montage = timeline.montages.get(self.montage_name) if timeline else None
+        event = montage.events[self.index] if montage and 0 <= self.index < len(montage.events) else None
+        return timeline, montage, event
+
+    def invoke(self, context, event):
+        _timeline, _montage, entry = self._find(context)
+        if entry is None:
+            self.report({'ERROR'}, 'Event is no longer available.')
+            return {'CANCELLED'}
+        self.start, self.end, self.is_state = entry.start, entry.end, entry.is_state
+        return context.window_manager.invoke_props_dialog(self)
+
+    def draw(self, context):
+        self.layout.prop(self, 'start')
+        if self.is_state:
+            self.layout.prop(self, 'end')
+
+    def execute(self, context):
+        timeline, montage, entry = self._find(context)
+        if entry is None or entry.is_state != self.is_state:
+            self.report({'ERROR'}, 'Event is no longer available.')
+            return {'CANCELLED'}
+        if self.start > timeline.end_frame or (self.is_state and not self.start < self.end <= timeline.end_frame):
+            self.report({'ERROR'}, 'Event must fit within the recipe; states need positive duration.')
+            return {'CANCELLED'}
+        end = self.end if self.is_state else self.start
+        if entry.start != self.start or entry.end != end:
+            entry.start, entry.end = self.start, end
+            montage.reviewed = False
+            recipe_timing_changed(context.scene, self.recipe_name)
+        return {'FINISHED'}
+
+
+class ARSENAL_OT_RemoveRecipeEvents(bpy.types.Operator):
+    bl_idname = 'anim.arsenal_remove_recipe_events'
+    bl_label = 'Remove Captured Montage Events'
+    bl_description = 'Remove this captured montage from the recipe without modifying the source asset'
+    bl_options = {'REGISTER', 'UNDO'}
+    recipe_name: bpy.props.StringProperty()
+    montage_name: bpy.props.StringProperty()
+
+    def execute(self, context):
+        timeline = context.scene.arsenal_families.timelines.get(self.recipe_name)
+        if timeline is None:
+            self.report({'ERROR'}, 'Recipe timeline is no longer available.')
+            return {'CANCELLED'}
+        index = timeline.montages.find(self.montage_name)
+        if index < 0:
+            self.report({'ERROR'}, 'Captured montage is no longer available.')
+            return {'CANCELLED'}
+        timeline.montages.remove(index)
+        return {'FINISHED'}
+
+
+class ARSENAL_OT_ResetRecipe(bpy.types.Operator):
+    bl_idname = 'anim.arsenal_reset_recipe'
+    bl_label = 'Reset Recipe to Donor Timing'
+    bl_description = 'Restore this recipe stage layout and duration from the original donor animation'
+    bl_options = {'REGISTER', 'UNDO'}
+    recipe_name: bpy.props.StringProperty()
+
+    def execute(self, context):
+        scene = context.scene
+        settings = scene.stalker2_animation_importer
+        try:
+            pairs, *_unused = export.importer._scan_library(
+                bpy.path.abspath(settings.animation_root), settings.weapon_name.strip())
+            if not any(name == self.recipe_name for name, _player, _weapon in pairs):
+                raise ValueError('Recipe donor is no longer available.')
+            families.refresh_timelines(scene, pairs, reset=self.recipe_name)
+            recipe_timing_changed(scene, self.recipe_name)
+        except (OSError, ValueError, RuntimeError) as error:
+            self.report({'ERROR'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
 CLASSES = (ARSENAL_OT_VariantFamilies, ARSENAL_OT_VariantEdit, ARSENAL_OT_PoseOffset,
            ARSENAL_OT_VariantPreview, ARSENAL_UL_AnimationFamilies, ARSENAL_PT_AnimationVariants,
-           ARSENAL_OT_RefreshFamilies, ARSENAL_OT_FamilyAssignment, ARSENAL_PT_AnimationFamilies)
+           ARSENAL_OT_RefreshFamilies, ARSENAL_OT_FamilyAssignment, ARSENAL_OT_ResetRecipe, ARSENAL_OT_ReorderRecipe,
+           recipe_timeline_ui.ARSENAL_OT_RecipeTimeline, ARSENAL_OT_EditRecipeEvent, ARSENAL_OT_RemoveRecipeEvents,
+           ARSENAL_PT_AnimationFamilies, *recipe_sidebar.CLASSES)

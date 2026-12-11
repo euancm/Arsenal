@@ -49,10 +49,59 @@ def material_images(material):
     return images
 
 
-def collect_materials(objects):
+def material_texture_signature(material):
+    """Fingerprint a donor material's recognised texture images without changing them."""
+    from .animation_cache import image_data
+    return {'name': clean_material_name(material.name),
+            'images': {kind: image_data(image) for kind, image in material_images(material).items()}}
+
+
+def template_materials(source_root):
+    if not source_root:
+        return {}
+    path = os.path.join(source_root, 'materials.json')
+    try:
+        with open(path, encoding='utf-8') as handle:
+            table = json.load(handle)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f'Could not read donor material catalogue "{path}": {error}') from error
+    if not isinstance(table, dict) or any(
+            not isinstance(textures, dict) or not all(isinstance(value, str) for value in textures.values())
+            for textures in table.values()):
+        raise RuntimeError(f'Invalid donor material catalogue: "{path}". Regenerate the ZoneKit setup export.')
+    return table
+
+
+def unchanged_template_material(material, images, table, source_root):
+    """Return None without provenance; otherwise distinguish original textures from overrides."""
+    baseline = material.get('arsenal_template_material')
+    if baseline:
+        return json.loads(baseline) == material_texture_signature(material)
+    name = clean_material_name(material.name)
+    if name not in table:
+        return None
+    from .import_weapon import _with_colour_fallback
+    paths = {os.path.normcase(os.path.abspath(os.path.join(source_root, *path.split('/'))))
+             for path in _with_colour_fallback(source_root, table[name]).values()}
+    for image in images.values():
+        path = bpy.path.abspath(image.filepath, library=image.library)
+        if (image.source != 'FILE' or image.is_dirty or not os.path.isfile(path)
+                or os.path.normcase(os.path.abspath(path)) not in paths):
+            return False
+        if image.packed_file:
+            with open(path, 'rb') as handle:
+                if image.packed_file.data != handle.read():
+                    return False
+    return True
+
+
+def collect_materials(objects, *, source_root=''):
     """Return ({material name: (material, {kind: image})}, [names left to the game's own materials])."""
     managed = {}
     game = []
+    table = template_materials(source_root)
     for obj in objects:
         for slot in obj.material_slots:
             material = slot.material
@@ -63,7 +112,10 @@ def collect_materials(objects):
                 continue
             images = material_images(material)
             stem = os.path.splitext(images['D'].name)[0] if 'D' in images else ''
-            if 'D' not in images or stem.startswith(GAME_TEXTURE_PREFIX):
+            unchanged = unchanged_template_material(material, images, table, source_root)
+            legacy_game = (unchanged is None and not table and stem.startswith(GAME_TEXTURE_PREFIX)
+                           and all(image.source == 'FILE' and not image.is_dirty for image in images.values()))
+            if 'D' not in images or unchanged or legacy_game:
                 game.append(name)
             else:
                 managed[name] = (material, images)
@@ -184,6 +236,26 @@ def recipe_animations(export, output_root, mount, animations):
     return sorted(mount + '/' + os.path.splitext(path)[0] for path in paths if path in exported)
 
 
+def recipe_montages(scene, sequences):
+    from . import animation_families, recipe_events
+    state = animation_families.active_state(scene)
+    if state is None or not state.edit_event_timing:
+        return {}
+    result = {}
+    for timeline in state.timelines:
+        if not timeline.active or not timeline.montages:
+            continue
+        if not set(recipe_events.targets(scene, timeline).values()) & set(sequences):
+            continue
+        entries = recipe_events.payloads(scene, timeline)
+        if set(result) & set(entries):
+            raise RuntimeError('Multiple recipe timelines edit the same montage.')
+        if any(entry['sequence'] not in sequences for entry in entries.values()):
+            raise RuntimeError(f'{timeline.name}: montage events reference a sequence absent from this export.')
+        result.update(entries)
+    return result
+
+
 def write_unreal_import(context, *, animation_paths=None):
     export = context.scene.arsenal_export
     rig, backup, bone_joints, plan = animation_export._build_static_plan(context)
@@ -209,13 +281,17 @@ def write_unreal_import(context, *, animation_paths=None):
             raise RuntimeError('Fresh animation files are missing from the export: ' + ', '.join(sorted(expected - found)))
         animation_files = {kind: [path for path in paths if path in expected]
                            for kind, paths in animation_files.items()}
+    retimed = recipe_animations(export, output_root, mount, animation_files)
+    montage_edits = recipe_montages(context.scene, retimed)
 
     from . import inventory_images, setup_panel, weapon_cfg, weapon_sockets, weapon_distribution, weapon_references
     info = weapon_cfg.build_context(context)
     inspect = inspect_animation(info, animation_files)
     grip = grip_animation(context, info, animation_files)
     main, main_bones, others = static_mesh.classify_meshes(rig, context.scene, bone_joints)
-    managed, game = collect_materials([main] + [obj for obj, _bones in others])
+    managed, game = collect_materials(
+        [main] + [obj for obj, _bones in others],
+        source_root=bpy.path.abspath(context.scene.stalker2_animation_importer.animation_root).strip())
     from .animation_cache import AssetCache
     cache = AssetCache(output_root)
 
@@ -306,7 +382,8 @@ def write_unreal_import(context, *, animation_paths=None):
         'material_folder': f'{mount}/_Stalker_2/weapons/{category.replace(os.sep, "/")}/p_{mesh_name}/Materials',
         'texture_parameters': TEXTURE_PARAMETERS,
         'animations': animation_files,
-        'retimed_sequences': recipe_animations(export, output_root, mount, animation_files),
+        'retimed_sequences': retimed,
+        'recipe_montages': montage_edits,
         'skeletal_mesh': skeletal_file,
         'static_meshes': static_files,
         'textures': textures,
